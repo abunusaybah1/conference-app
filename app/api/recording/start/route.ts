@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveEgress, getEgressClient, startRecording } from "@/lib/egress";
-import { getHostRoom } from "@/lib/host-auth";
+import { getMember } from "@/lib/host-auth";
 import { supabaseAdmin } from "@/lib/supabase";
 
 function fail(message: string, status = 500) {
@@ -8,19 +8,23 @@ function fail(message: string, status = 500) {
 }
 
 export async function POST(req: NextRequest) {
-  const room = await getHostRoom(req);
-  if (!room) return fail("Host only", 403);
+  const member = await getMember(req);
+  if (!member?.isHost) return fail("Host only", 403);
+  const room = member.room;
 
   try {
     if (await getActiveEgress(room)) return fail("Already recording", 409);
 
     const { egressId, filepath } = await startRecording(room);
 
-    const { error } = await supabaseAdmin().from("recordings").insert({
-      room_name: room,
-      egress_id: egressId,
-      file_path: filepath,
-    });
+    const { error } = await supabaseAdmin()
+      .from("recordings")
+      .insert({
+        room_name: room,
+        egress_id: egressId,
+        file_path: filepath,
+        host_name: member.name || null,
+      });
 
     if (error) {
       // Don't record something we can't track

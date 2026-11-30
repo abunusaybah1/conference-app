@@ -2,16 +2,22 @@
 
 import { useState } from "react";
 import { useIsRecording } from "@livekit/components-react";
+import MenuRow from "@/components/room/MenuRow";
+import { RecordIcon } from "@/components/room/icons";
+import { RETENTION_DAYS } from "@/lib/retention";
 
+// A row in the host's "Class controls" sheet: start or stop the recording.
 export default function RecordButton({
   token,
   notify,
+  onDone,
 }: {
   token: string;
   notify: (message: string) => void;
+  onDone: () => void;
 }) {
-  // True for everyone in the room while LiveKit is recording it, so the
-  // button state survives a page reload.
+  // True for everyone in the room while LiveKit is recording it, so this
+  // survives a page reload.
   const recording = useIsRecording();
   const [busy, setBusy] = useState(false);
 
@@ -28,28 +34,26 @@ export default function RecordButton({
       notify("Network error. Try again.");
     } finally {
       setBusy(false);
+      onDone();
     }
   }
 
-  if (recording) {
-    return (
-      <button
-        onClick={() => call("/api/recording/stop", "Recording stopped")}
-        disabled={busy}
-        className="shrink-0 rounded border border-red-800 bg-red-950 px-3 py-1.5 text-sm text-red-200 hover:bg-red-900 disabled:opacity-60"
-      >
-        {busy ? "Stopping…" : "Stop recording"}
-      </button>
-    );
-  }
-
-  return (
-    <button
-      onClick={() => call("/api/recording/start", "Recording started")}
+  return recording ? (
+    <MenuRow
+      tone="danger"
+      icon={<RecordIcon className="h-5 w-5 animate-pulse text-red-400" />}
+      title={busy ? "Stopping…" : "Stop recording"}
+      hint="The recording is saved to the dashboard"
       disabled={busy}
-      className="shrink-0 rounded border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-60"
-    >
-      {busy ? "Starting…" : "Record audio"}
-    </button>
+      onClick={() => call("/api/recording/stop", "Recording stopped")}
+    />
+  ) : (
+    <MenuRow
+      icon={<RecordIcon className="h-5 w-5 text-red-400" />}
+      title={busy ? "Starting…" : "Record audio"}
+      hint={`Audio only · kept for ${RETENTION_DAYS} days`}
+      disabled={busy}
+      onClick={() => call("/api/recording/start", "Recording started")}
+    />
   );
 }

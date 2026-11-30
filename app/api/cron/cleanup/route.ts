@@ -5,6 +5,7 @@ import {
   RecordingRow,
   refreshRecording,
 } from "@/lib/recordings";
+import { RETENTION_HOURS } from "@/lib/retention";
 
 // Called by a scheduler. Settles recordings nobody has opened yet (so their
 // 48-hour clock starts), then deletes expired files.
@@ -46,6 +47,16 @@ export async function GET(req: NextRequest) {
     await db.from("recordings").update({ deleted_at: nowIso }).eq("id", r.id);
     deleted++;
   }
+  // 3) Forget failed attempts (there is no file) after the retention period
+  const cutoff = new Date(
+    Date.now() - RETENTION_HOURS * 3600_000,
+  ).toISOString();
+  await db
+    .from("recordings")
+    .update({ deleted_at: nowIso })
+    .eq("status", "failed")
+    .is("deleted_at", null)
+    .lt("created_at", cutoff);
 
   return NextResponse.json({ ok: true, deleted });
 }

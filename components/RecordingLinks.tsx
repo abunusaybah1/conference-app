@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RETENTION_DAYS } from "@/lib/retention";
 
 type Item = {
   id: string;
@@ -33,6 +34,7 @@ export default function RecordingLinks({
       try {
         const res = await fetch("/api/recording/latest", {
           headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(15_000), // never wait forever
         });
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
@@ -49,7 +51,7 @@ export default function RecordingLinks({
         }
       } catch {
         if (!cancelled) {
-          setProblem("Network error while checking for the recording");
+          setProblem("The check took too long. Open the dashboard to find it.");
           setItems([]);
         }
       }
@@ -104,7 +106,7 @@ export default function RecordingLinks({
       {items.map((r) => (
         <div
           key={r.id}
-          className="space-y-2 rounded-lg border border-neutral-800 p-3"
+          className="space-y-3 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 text-left"
         >
           <p className="text-sm font-medium">Class recording (audio)</p>
 
@@ -135,14 +137,14 @@ export default function RecordingLinks({
               <div className="flex gap-2">
                 <a
                   href={`/api/recording/${r.id}/download`}
-                  className="flex-1 rounded-md bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-center text-sm font-medium"
+                  className="flex-1 rounded-xl bg-emerald-600 px-3 py-2.5 text-center text-sm font-medium hover:bg-emerald-500"
                 >
                   Download
                 </a>
                 {isHost && (
                   <button
                     onClick={() => copy(r.id)}
-                    className="flex-1 rounded-md border border-neutral-700 hover:bg-neutral-800 px-3 py-2 text-sm"
+                    className="flex-1 rounded-xl border border-neutral-700 px-3 py-2.5 text-sm hover:bg-neutral-800"
                   >
                     {copied === r.id ? "Copied ✓" : "Copy link"}
                   </button>
@@ -150,7 +152,7 @@ export default function RecordingLinks({
               </div>
               {r.expires_at && (
                 <p className="text-xs text-neutral-500">
-                  Available for 48 hours, then it is deleted.
+                  Available for {RETENTION_DAYS} days, then it is deleted.
                 </p>
               )}
             </>

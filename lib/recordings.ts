@@ -1,11 +1,10 @@
 import { EgressStatus } from "livekit-server-sdk";
 import { getEgressClient } from "@/lib/egress";
 import { supabaseAdmin } from "@/lib/supabase";
-
-export const RETENTION_HOURS = 48;
+import { RETENTION_HOURS } from "@/lib/retention";
 
 export const RECORDING_COLUMNS =
-  "id, room_name, egress_id, file_path, status, size_bytes, duration_seconds, created_at, expires_at, deleted_at";
+  "id, room_name, egress_id, file_path, status, size_bytes, duration_seconds, host_name, created_at, expires_at, deleted_at";
 
 export type RecordingRow = {
   id: string;
@@ -15,6 +14,7 @@ export type RecordingRow = {
   status: "recording" | "ready" | "failed";
   size_bytes: number | null;
   duration_seconds: number | null;
+  host_name: string | null;
   created_at: string;
   expires_at: string | null;
   deleted_at: string | null;
@@ -83,19 +83,19 @@ export async function refreshRecording(
     });
   }
 
-   if (
-     info.status === EgressStatus.EGRESS_FAILED ||
-     info.status === EgressStatus.EGRESS_ABORTED ||
-     reachedLimit
-   ) {
-     console.error(
-       "recording failed:",
-       row.egress_id,
-       EgressStatus[info.status],
-       info.error,
-     );
-     return settle({ status: "failed" });
-   }
+  if (
+    info.status === EgressStatus.EGRESS_FAILED ||
+    info.status === EgressStatus.EGRESS_ABORTED ||
+    reachedLimit
+  ) {
+    console.error(
+      "recording failed:",
+      row.egress_id,
+      EgressStatus[info.status],
+      info.error,
+    );
+    return settle({ status: "failed" });
+  }
 
   return row; // still starting, active or ending
 }

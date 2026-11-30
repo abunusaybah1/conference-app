@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #0a0a0a;
+  --foreground: #ededed;
 }
 
 @theme inline {
@@ -12,15 +13,43 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--background);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* LiveKit's chat pins itself to the whole screen on phones and has a fixed
+   width elsewhere. Make it fill our own panel instead, and hide its title
+   (the panel has its own Chat / People tabs). */
+[data-lk-theme] .lk-chat {
+  position: static;
+  inset: auto;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  border-left: 0;
+  background-color: transparent;
+}
+
+[data-lk-theme] .lk-chat-header {
+  display: none;
 }

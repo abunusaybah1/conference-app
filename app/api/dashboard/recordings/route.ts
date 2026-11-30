@@ -1,0 +1,52 @@
+import { NextRequest, NextResponse } from "next/server";
+import { isDashboardAuthorized } from "@/lib/dashboard-auth";
+import {
+  RECORDING_COLUMNS,
+  RecordingRow,
+  isDownloadable,
+  refreshRecording,
+} from "@/lib/recordings";
+import { supabaseAdmin } from "@/lib/supabase";
+
+// All saved recordings, newest first. Protected by the teacher passcode.
+export async function GET(req: NextRequest) {
+  if (!isDashboardAuthorized(req)) {
+    return NextResponse.json({ error: "Wrong passcode" }, { status: 401 });
+  }
+
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from("recordings")
+      .select(RECORDING_COLUMNS)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(`Database: ${error.message}`);
+
+    const rows = await Promise.all(
+      ((data ?? []) as RecordingRow[]).map((r) =>
+        refreshRecording(r).catch(() => r),
+      ),
+    );
+
+    return NextResponse.json({
+      recordings: rows
+        .filter((r) => r.status !== "ready" || isDownloadable(r))
+        .map((r) => ({
+          id: r.id,
+          status: r.status,
+          created_at: r.created_at,
+          host_name: r.host_name,
+          duration_seconds: r.duration_seconds,
+          size_bytes: r.size_bytes,
+          expires_at: r.expires_at,
+        })),
+    });
+  } catch (err) {
+    console.error("dashboard list failed", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message.slice(0, 200) : "Try again" },
+      { status: 500 },
+    );
+  }
+}

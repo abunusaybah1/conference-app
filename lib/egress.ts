@@ -63,7 +63,7 @@ export async function startRecording(roomName: string) {
     output,
     {
       audioOnly: true,
-      encodingOptions: new EncodingOptions({ audioBitrate: 32 }),
+      encodingOptions: new EncodingOptions({ audioBitrate: 64 }),
     },
   );
 

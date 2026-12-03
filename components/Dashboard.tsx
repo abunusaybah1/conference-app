@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import TeacherLogin from "@/components/TeacherLogin";
+import { useTeacher } from "@/components/useTeacher";
 import { RETENTION_DAYS } from "@/lib/retention";
 import {
   CopyIcon,
@@ -20,16 +22,6 @@ type Item = {
   size_bytes: number | null;
   expires_at: string | null;
 };
-
-const KEY = "dash-passcode";
-
-function readPass(): string {
-  try {
-    return sessionStorage.getItem(KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -69,8 +61,7 @@ function timeLeft(expires: string | null, now: number) {
 }
 
 export default function Dashboard() {
-  const [passcode, setPasscode] = useState(() => readPass());
-  const [input, setInput] = useState("");
+  const teacher = useTeacher();
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -78,26 +69,19 @@ export default function Dashboard() {
   const [busyId, setBusyId] = useState("");
   const [now, setNow] = useState(() => Date.now());
 
-  const lock = useCallback((message = "") => {
-    try {
-      sessionStorage.removeItem(KEY);
-    } catch {
-      // ignore
-    }
-    setPasscode("");
-    setItems(null);
-    setError(message);
-  }, []);
+  const { status, authFetch } = teacher;
 
   const load = useCallback(
-    async (code: string, silent: boolean) => {
+    async (silent: boolean) => {
       if (!silent) setLoading(true);
       try {
-        const res = await fetch("/api/dashboard/recordings", {
-          headers: { "x-passcode": code },
-        });
+        const res = await authFetch("/api/dashboard/recordings");
         const data = await res.json().catch(() => ({}));
-        if (res.status === 401) return lock("Wrong passcode");
+        if (res.status === 401) {
+          setError("This account is not allowed to view recordings.");
+          setItems([]);
+          return;
+        }
         if (!res.ok) {
           setError(data.error ?? "Could not load recordings");
           return;
@@ -111,32 +95,20 @@ export default function Dashboard() {
         setLoading(false);
       }
     },
-    [lock],
+    [authFetch],
   );
 
-  // Load now, then refresh every 20 seconds (keeps countdowns and
+  // Load when signed in, then refresh every 20 seconds (keeps countdowns and
   // "recording…" rows up to date)
   useEffect(() => {
-    if (!passcode) return;
-    const first = setTimeout(() => load(passcode, false), 0);
-    const poll = setInterval(() => load(passcode, true), 20_000);
+    if (status !== "in") return;
+    const first = setTimeout(() => load(false), 0);
+    const poll = setInterval(() => load(true), 20_000);
     return () => {
       clearTimeout(first);
       clearInterval(poll);
     };
-  }, [passcode, load]);
-
-  function signIn() {
-    const code = input.trim();
-    if (!code) return;
-    try {
-      sessionStorage.setItem(KEY, code);
-    } catch {
-      // ignore
-    }
-    setError("");
-    setPasscode(code);
-  }
+  }, [status, load]);
 
   async function copy(id: string) {
     try {
@@ -156,9 +128,8 @@ export default function Dashboard() {
     }
     setBusyId(id);
     try {
-      const res = await fetch(`/api/dashboard/recordings/${id}`, {
+      const res = await authFetch(`/api/dashboard/recordings/${id}`, {
         method: "DELETE",
-        headers: { "x-passcode": passcode },
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) setError(data.error ?? "Could not delete");
@@ -170,49 +141,34 @@ export default function Dashboard() {
     }
   }
 
-  if (!passcode) {
+  if (status === "loading") {
+    return (
+      <main className="flex min-h-dvh items-center justify-center">
+        <p className="text-neutral-400">Loading…</p>
+      </main>
+    );
+  }
+
+  if (status === "error") {
     return (
       <main className="flex min-h-dvh items-center justify-center p-4">
-        <form
-          className="w-full max-w-sm space-y-4 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-6"
-          onSubmit={(e) => {
-            e.preventDefault();
-            signIn();
-          }}
+        <p className="max-w-sm text-center text-sm text-red-400">
+          {teacher.error}
+        </p>
+      </main>
+    );
+  }
+
+  if (status === "out") {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4">
+        <TeacherLogin title="Recordings" onSignIn={teacher.signIn} />
+        <Link
+          href="/"
+          className="text-sm text-neutral-500 underline hover:text-neutral-300"
         >
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-800 text-neutral-300">
-              <LockIcon />
-            </span>
-            <div>
-              <h1 className="text-lg font-semibold">Recordings</h1>
-              <p className="text-sm text-neutral-400">
-                Enter the teacher passcode
-              </p>
-            </div>
-          </div>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Passcode"
-            className="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-base outline-none focus:border-emerald-600"
-          />
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-medium transition hover:bg-emerald-500 disabled:opacity-50"
-          >
-            Open dashboard
-          </button>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <p className="text-center text-sm text-neutral-500">
-            <Link href="/" className="underline hover:text-neutral-300">
-              Back to start a class
-            </Link>
-          </p>
-        </form>
+          Back to start a class
+        </Link>
       </main>
     );
   }
@@ -232,7 +188,7 @@ export default function Dashboard() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => load(passcode, false)}
+            onClick={() => load(false)}
             disabled={loading}
             className="flex items-center gap-2 rounded-full border border-neutral-700 px-3.5 py-2 text-sm hover:bg-neutral-800 disabled:opacity-50"
           >
@@ -242,11 +198,11 @@ export default function Dashboard() {
             Refresh
           </button>
           <button
-            onClick={() => lock()}
+            onClick={() => teacher.signOut()}
             className="flex items-center gap-2 rounded-full border border-neutral-700 px-3.5 py-2 text-sm hover:bg-neutral-800"
           >
             <LockIcon className="h-4 w-4" />
-            Lock
+            Sign out
           </button>
         </div>
       </header>

@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import TeacherLogin from "@/components/TeacherLogin";
+import { useTeacher } from "@/components/useTeacher";
 import { CopyIcon } from "@/components/room/icons";
 
 export default function Home() {
-  const [passcode, setPasscode] = useState("");
+  const teacher = useTeacher();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
@@ -17,11 +19,7 @@ export default function Home() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passcode }),
-      });
+      const res = await teacher.authFetch("/api/rooms", { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return setError(data.error ?? "Something went wrong");
       setLinks({
@@ -45,47 +43,67 @@ export default function Home() {
     }
   }
 
+  if (teacher.status === "loading") {
+    return (
+      <main className="flex min-h-dvh items-center justify-center">
+        <p className="text-neutral-400">Loading…</p>
+      </main>
+    );
+  }
+
+  if (teacher.status === "error") {
+    return (
+      <main className="flex min-h-dvh items-center justify-center p-4">
+        <p className="max-w-sm text-center text-sm text-red-400">
+          {teacher.error}
+        </p>
+      </main>
+    );
+  }
+
+  if (teacher.status === "out") {
+    return (
+      <main className="flex min-h-dvh items-center justify-center p-4">
+        <TeacherLogin title="Live classes" onSignIn={teacher.signIn} />
+      </main>
+    );
+  }
+
   return (
     <main className="flex min-h-dvh items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Start a live class
-          </h1>
-          <p className="text-sm text-neutral-400">
-            Enter the teacher passcode to get a host link and a student link.
-          </p>
-        </div>
-
-        <form
-          className="space-y-4 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (passcode && !loading) create();
-          }}
-        >
-          <div className="space-y-2">
-            <label htmlFor="pass" className="text-sm text-neutral-400">
-              Teacher passcode
-            </label>
-            <input
-              id="pass"
-              type="password"
-              autoComplete="current-password"
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              className="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-base outline-none focus:border-emerald-600"
-            />
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Start a live class
+            </h1>
+            <p className="text-sm text-neutral-400">
+              Signed in as {teacher.email}
+            </p>
           </div>
           <button
-            type="submit"
-            disabled={loading || !passcode}
-            className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-medium transition hover:bg-emerald-500 disabled:opacity-50"
+            onClick={() => teacher.signOut()}
+            className="shrink-0 rounded-full border border-neutral-700 px-3.5 py-2 text-sm hover:bg-neutral-800"
           >
-            {loading ? "Creating…" : "Start class"}
+            Sign out
           </button>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-        </form>
+        </div>
+
+        {!links && (
+          <div className="space-y-4 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5">
+            <p className="text-sm text-neutral-400">
+              You will get a host link for you and a student link to share.
+            </p>
+            <button
+              onClick={create}
+              disabled={loading}
+              className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-medium transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {loading ? "Creating…" : "Start class"}
+            </button>
+            {error && <p className="text-sm text-red-400">{error}</p>}
+          </div>
+        )}
 
         {links && (
           <div className="space-y-4 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5 text-sm">
@@ -126,6 +144,13 @@ export default function Home() {
                 {copied === "join" ? "Copied" : "Copy student link"}
               </button>
             </div>
+
+            <button
+              onClick={() => setLinks(null)}
+              className="w-full rounded-xl border border-neutral-800 px-3 py-2.5 text-neutral-400 hover:bg-neutral-800"
+            >
+              Create another class
+            </button>
           </div>
         )}
 

@@ -77,6 +77,7 @@ export default function AudioSettings({
   showDataSaver,
   dataSaver,
   onDataSaver,
+  awake,
   onClose,
 }: {
   volume: number;
@@ -86,6 +87,7 @@ export default function AudioSettings({
   showDataSaver: boolean;
   dataSaver: boolean;
   onDataSaver: (v: boolean) => void;
+  awake: boolean;
   onClose: () => void;
 }) {
   const canPickOutput =
@@ -139,6 +141,18 @@ export default function AudioSettings({
               Use your phone&apos;s volume buttons, or connect headphones.
             </p>
           )}
+        </section>
+
+        <section className="space-y-2 rounded-xl bg-neutral-950 p-3 text-xs text-neutral-400">
+          <p>
+            {awake
+              ? "Your screen stays on while you are in class, so the call keeps working."
+              : "Your browser can't keep the screen on. If the screen turns off, the call may pause."}
+          </p>
+          <p>
+            Two devices in the same room? Wear headphones on one of them, or the
+            sound will squeal.
+          </p>
         </section>
 
         {showDataSaver && (

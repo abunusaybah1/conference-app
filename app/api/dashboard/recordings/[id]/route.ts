@@ -1,5 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
-import { isDashboardAuthorized } from "@/lib/dashboard-auth";
+import { NextRequest, NextResponse } from "next/server";import { getTeacher } from "@/lib/teacher-auth";
 import { RECORDING_BUCKET, supabaseAdmin } from "@/lib/supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -9,9 +8,12 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  if (!isDashboardAuthorized(req)) {
-    return NextResponse.json({ error: "Wrong passcode" }, { status: 401 });
-  }
+   if (!(await getTeacher(req))) {
+     return NextResponse.json(
+       { error: "Please sign in as a teacher" },
+       { status: 401 },
+     );
+   }
   const { id } = await params;
   if (!UUID.test(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

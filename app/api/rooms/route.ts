@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { newRoomName, signHostKey } from "@/lib/room-keys";
+import { getTeacher } from "@/lib/teacher-auth";
 
+// Only a signed-in teacher can create a class.
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({}));
-
-  if (
-    !process.env.CREATE_PASSCODE ||
-    body.passcode !== process.env.CREATE_PASSCODE
-  ) {
-    return NextResponse.json({ error: "Wrong passcode" }, { status: 401 });
+  const teacher = await getTeacher(request);
+  if (!teacher) {
+    return NextResponse.json(
+      { error: "Please sign in as a teacher" },
+      { status: 401 },
+    );
   }
 
   const room = newRoomName();

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isDashboardAuthorized } from "@/lib/dashboard-auth";
+import { getTeacher } from "@/lib/teacher-auth";
 import {
   RECORDING_COLUMNS,
   RecordingRow,
@@ -10,9 +10,12 @@ import { supabaseAdmin } from "@/lib/supabase";
 
 // All saved recordings, newest first. Protected by the teacher passcode.
 export async function GET(req: NextRequest) {
-  if (!isDashboardAuthorized(req)) {
-    return NextResponse.json({ error: "Wrong passcode" }, { status: 401 });
-  }
+   if (!(await getTeacher(req))) {
+     return NextResponse.json(
+       { error: "Please sign in as a teacher" },
+       { status: 401 },
+     );
+   }
 
   try {
     const { data, error } = await supabaseAdmin()

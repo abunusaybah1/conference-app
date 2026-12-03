@@ -28,11 +28,13 @@ function BarButton({
   active,
   label,
   onClick,
+  alert,
   children,
 }: {
   active: boolean;
   label: string;
   onClick: () => void;
+  alert?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -41,7 +43,7 @@ function BarButton({
       aria-label={label}
       aria-pressed={active}
       className={`relative flex h-10 items-center gap-1.5 rounded-full px-3 text-sm transition ${
-        active
+        active || alert
           ? "bg-emerald-600 text-white"
           : "bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
       }`}
@@ -60,6 +62,7 @@ export function TopBar({
   onPanel,
   peopleCount,
   handsCount,
+  unread,
 }: {
   roleLabel: string;
   videoLive: boolean;
@@ -69,6 +72,7 @@ export function TopBar({
   onPanel: (p: "chat" | "people") => void;
   peopleCount: number;
   handsCount: number;
+  unread: number;
 }) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-neutral-800 bg-neutral-950 px-3">
@@ -99,12 +103,18 @@ export function TopBar({
           </span>
         )}
         <BarButton
-          label="Chat"
+          label={unread > 0 ? `Chat, ${unread} unread` : "Chat"}
           active={panel === "chat"}
+          alert={unread > 0}
           onClick={() => onPanel("chat")}
         >
           <ChatIcon className="h-[18px] w-[18px]" />
           <span className="hidden sm:inline">Chat</span>
+          {unread > 0 && (
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-xs font-semibold text-emerald-700">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
         </BarButton>
         <BarButton
           label="People"

@@ -1,7 +1,7 @@
 "use client";
 
 import "@livekit/components-styles";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -9,6 +9,7 @@ import {
   GridLayout,
   ParticipantTile,
   Chat,
+  useChat,
   useTracks,
   useParticipants,
   useLocalParticipant,
@@ -31,7 +32,6 @@ import {
   HandIcon,
   MicIcon as MicOnIcon,
   MicOffIcon,
-  UsersIcon,
 } from "@/components/room/icons";
 import {
   ControlDock,
@@ -39,6 +39,9 @@ import {
   TopBar,
   type Panel,
 } from "@/components/room/RoomChrome";
+import MemberAvatars from "@/components/room/MemberAvatars";
+import { ToastStack, useToasts } from "@/components/room/Toasts";
+import { useKeepAwake } from "@/components/room/useKeepAwake";
 import RecordingLinks from "@/components/RecordingLinks";
 
 type Action =
@@ -301,6 +304,12 @@ const handRaised = (p: Participant) => p.attributes?.hand === "1";
 
 /* ---------------- classroom ---------------- */
 
+// Same order for everyone, and it never jumps around while people speak:
+// by the time they joined, then by id.
+const joinedAt = (p: Participant) => p.joinedAt?.getTime() ?? 0;
+const stableOrder = (a: Participant, b: Participant) =>
+  joinedAt(a) - joinedAt(b) || a.identity.localeCompare(b.identity);
+
 function Classroom({
   room,
   token,
@@ -312,11 +321,15 @@ function Classroom({
 }) {
   useRoomRerender();
 
+  const lkRoom = useRoomContext();
   const elapsed = useElapsed();
   const { localParticipant } = useLocalParticipant();
   const permissions = useLocalParticipantPermissions();
   const participants = useParticipants();
   const isRecording = useIsRecording();
+  const { chatMessages } = useChat();
+  const { toasts, push } = useToasts();
+  const awake = useKeepAwake();
 
   // Side panel on desktop; closed by default on phones (it opens as a sheet)
   const [panel, setPanel] = useState<Panel>(() =>
@@ -325,7 +338,6 @@ function Classroom({
       ? "chat"
       : null,
   );
-  const [notice, setNotice] = useState("");
   const [sheet, setSheet] = useState<"audio" | "host" | null>(null);
   const [volume, setVolume] = useState(1);
   const [speakerMuted, setSpeakerMuted] = useState(false);
@@ -336,17 +348,52 @@ function Classroom({
         .connection?.saveData === true,
   );
 
+  // Messages from other people. Everything up to `seenChat` has been read.
+  const incoming = chatMessages.filter((m) => !m.from?.isLocal).length;
+  const [seenChat, setSeenChat] = useState(0);
+  const unread = panel === "chat" ? 0 : Math.max(0, incoming - seenChat);
+
   const iCanPresent = canPresent(localParticipant);
   const micBlocked =
     !isHost && permissions !== undefined && !permissions.canPublish;
   const handUp = handRaised(localParticipant);
-  const presenters = participants.filter(canPresent);
-  const hands = participants.filter((p) => !canPresent(p) && handRaised(p));
+
+  const ordered = [...participants].sort(stableOrder);
+  const presenters = ordered.filter(canPresent);
+  const members = [...presenters, ...ordered.filter((p) => !canPresent(p))];
+  const hands = ordered.filter((p) => !canPresent(p) && handRaised(p));
   const speakingNow = participants.filter((p) => p.isSpeaking);
 
-  // Only presenters get a tile. Cameras are listed without placeholders (cheap
-  // even with thousands of people); a presenter whose camera is off gets a
-  // placeholder tile built here.
+  // Pop-up for everyone when someone else raises a hand
+  useEffect(() => {
+    const onAttributes = (changed: Record<string, string>, p: Participant) => {
+      if (changed.hand === "1" && !p.isLocal) {
+        push(`${p.name || "Someone"} raised a hand`, "hand");
+      }
+    };
+    lkRoom.on(RoomEvent.ParticipantAttributesChanged, onAttributes);
+    return () => {
+      lkRoom.off(RoomEvent.ParticipantAttributesChanged, onAttributes);
+    };
+  }, [lkRoom, push]);
+
+  // Pop-up for a new chat message while the chat is closed
+  const seenCount = useRef(0);
+  useEffect(() => {
+    const previous = seenCount.current;
+    seenCount.current = chatMessages.length;
+    if (panel === "chat") return;
+    for (const m of chatMessages.slice(previous)) {
+      if (m.from?.isLocal) continue;
+      const text =
+        m.message.length > 60 ? `${m.message.slice(0, 60)}…` : m.message;
+      push(`${m.from?.name || "Someone"}: ${text}`, "chat");
+    }
+  }, [chatMessages, panel, push]);
+
+  // Only presenters get a video tile. Cameras are listed without placeholders
+  // (cheap even with thousands of people); a presenter whose camera is off
+  // gets a placeholder tile built here.
   const liveTracks = useTracks([
     { source: Track.Source.Camera, withPlaceholder: false },
     { source: Track.Source.ScreenShare, withPlaceholder: false },
@@ -356,12 +403,16 @@ function Classroom({
       .filter((t) => t.source === Track.Source.Camera)
       .map((t) => t.participant.identity),
   );
+  const position = new Map(ordered.map((p, i) => [p.identity, i]));
+  const rank = (t: TrackReferenceOrPlaceholder) =>
+    (t.source === Track.Source.ScreenShare ? -1000 : 0) +
+    (position.get(t.participant.identity) ?? 0);
   const stageTracks: TrackReferenceOrPlaceholder[] = [
     ...liveTracks,
     ...presenters
       .filter((p) => !hasCamera.has(p.identity))
       .map((p) => ({ participant: p, source: Track.Source.Camera })),
-  ];
+  ].sort((a, b) => rank(a) - rank(b));
   const videoLive = liveTracks.some(
     (t) => t.publication && !t.publication.isMuted,
   );
@@ -369,8 +420,7 @@ function Classroom({
   const audioOnlyView = !videoLive || (dataSaver && !iCanPresent);
 
   function flash(msg: string) {
-    setNotice(msg);
-    setTimeout(() => setNotice(""), 4000);
+    push(msg, "info");
   }
 
   async function manage(action: Action, identity?: string) {
@@ -403,8 +453,20 @@ function Classroom({
     if (window.confirm("End the class for everyone?")) manage("end");
   }
 
+  // Opening, switching or closing the panel counts every message so far as read
+  function showPanel(next: Panel) {
+    setSeenChat(incoming);
+    setPanel(next);
+  }
   const togglePanel = (p: "chat" | "people") =>
-    setPanel((cur) => (cur === p ? null : p));
+    showPanel(panel === p ? null : p);
+
+  const avatarProps = {
+    members,
+    hasHand: handRaised,
+    isPresenter: canPresent,
+    onMore: () => showPanel("people"),
+  };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-neutral-950">
@@ -425,7 +487,8 @@ function Classroom({
         panel={panel}
         onPanel={togglePanel}
         peopleCount={participants.length}
-        handsCount={isHost ? hands.length : 0}
+        handsCount={hands.length}
+        unread={unread}
       />
 
       {/* Floating messages */}
@@ -434,35 +497,39 @@ function Classroom({
           label="Tap to enable sound"
           className="pointer-events-auto rounded-full bg-emerald-600 px-4 py-2 text-sm font-medium shadow-lg"
         />
-        {(micBlocked || notice) && (
+        {micBlocked && (
           <div
             role="status"
             className="max-w-full rounded-full border border-neutral-700 bg-neutral-800/95 px-4 py-2 text-sm shadow-lg"
           >
-            {micBlocked ? "The host has turned off your microphone." : notice}
+            The host has turned off your microphone.
           </div>
         )}
+        <ToastStack toasts={toasts} />
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 md:p-3">
           <div className="min-h-0 flex-1 overflow-hidden rounded-2xl bg-neutral-900/40">
-            {presenters.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-neutral-800 text-neutral-400">
-                  <UsersIcon className="h-6 w-6" />
-                </span>
-                <p className="font-medium">Waiting for the teacher to start…</p>
-                <p className="text-sm text-neutral-500">
-                  You will hear them as soon as they begin.
-                </p>
-              </div>
-            ) : audioOnlyView ? (
-              <AudioStage presenters={presenters} total={participants.length} />
+            {audioOnlyView ? (
+              <MemberAvatars
+                {...avatarProps}
+                variant="stage"
+                caption={
+                  presenters.length === 0
+                    ? "Waiting for the teacher to start…"
+                    : undefined
+                }
+              />
             ) : (
-              <GridLayout tracks={stageTracks} style={{ height: "100%" }}>
-                <ParticipantTile />
-              </GridLayout>
+              <div className="flex h-full flex-col">
+                <div className="min-h-0 flex-1">
+                  <GridLayout tracks={stageTracks} style={{ height: "100%" }}>
+                    <ParticipantTile />
+                  </GridLayout>
+                </div>
+                <MemberAvatars {...avatarProps} variant="strip" />
+              </div>
             )}
           </div>
 
@@ -488,7 +555,7 @@ function Classroom({
         {panel && (
           <button
             aria-label="Close panel"
-            onClick={() => setPanel(null)}
+            onClick={() => showPanel(null)}
             className="fixed inset-0 z-30 bg-black/50 md:hidden"
           />
         )}
@@ -503,13 +570,13 @@ function Classroom({
           <div className="flex items-center gap-1 border-b border-neutral-800 p-2">
             <PanelTab
               active={panel === "chat"}
-              onClick={() => setPanel("chat")}
+              onClick={() => showPanel("chat")}
             >
               Chat
             </PanelTab>
             <PanelTab
               active={panel === "people"}
-              onClick={() => setPanel("people")}
+              onClick={() => showPanel("people")}
             >
               People
               <span className="ml-1.5 rounded-full bg-neutral-800 px-1.5 text-xs">
@@ -517,7 +584,7 @@ function Classroom({
               </span>
             </PanelTab>
             <button
-              onClick={() => setPanel(null)}
+              onClick={() => showPanel(null)}
               aria-label="Close"
               className="ml-auto rounded-full p-2 text-neutral-400 hover:bg-neutral-800"
             >
@@ -532,7 +599,7 @@ function Classroom({
           {panel === "people" && (
             <PeoplePanel
               isHost={isHost}
-              participants={participants}
+              participants={ordered}
               onAction={manage}
             />
           )}
@@ -559,6 +626,7 @@ function Classroom({
           showDataSaver={!iCanPresent}
           dataSaver={dataSaver}
           onDataSaver={setDataSaver}
+          awake={awake}
           onClose={() => setSheet(null)}
         />
       )}
@@ -600,50 +668,92 @@ function PanelTab({
   );
 }
 
-/* ---------------- audio-only stage ---------------- */
+/* ---------------- people panel ---------------- */
 
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  return (parts[0][0] + (parts[1]?.[0] ?? "")).toUpperCase();
-}
-
-function AudioStage({
-  presenters,
-  total,
-}: {
-  presenters: Participant[];
-  total: number;
-}) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-6 text-center">
-      <div className="flex flex-wrap justify-center gap-5">
-        {presenters.map((p) => (
-          <div
-            key={p.identity}
-            className="flex w-24 flex-col items-center gap-2"
-          >
-            <div
-              className={`flex h-20 w-20 items-center justify-center rounded-full bg-neutral-800 text-2xl font-semibold ring-4 transition md:h-24 md:w-24 ${
-                p.isSpeaking ? "ring-emerald-500" : "ring-neutral-800"
-              }`}
-            >
-              {initials(p.name || "")}
-            </div>
-            <span className="w-full truncate text-sm text-neutral-300">
-              {p.name || "Speaker"}
-            </span>
-          </div>
-        ))}
-      </div>
-      <p className="text-sm text-neutral-500">
-        {total} {total === 1 ? "person" : "people"} in class
-      </p>
-    </div>
+// These two are defined at the top level on purpose. When they were defined
+// inside PeoplePanel, React rebuilt them on every update, which made the
+// icons and buttons flicker.
+function MicState({ p }: { p: Participant }) {
+  if (!canTalk(p)) {
+    return <MicOffIcon className="h-4 w-4 shrink-0 text-red-400" />;
+  }
+  return p.isMicrophoneEnabled ? (
+    <MicOnIcon
+      className={`h-4 w-4 shrink-0 ${
+        p.isSpeaking ? "text-emerald-400" : "text-neutral-400"
+      }`}
+    />
+  ) : (
+    <MicOffIcon className="h-4 w-4 shrink-0 text-neutral-600" />
   );
 }
 
-/* ---------------- people panel ---------------- */
+const SMALL_BUTTON =
+  "rounded-full border border-neutral-700 px-3 py-1.5 text-xs hover:bg-neutral-800 disabled:opacity-40";
+
+function HostButtons({
+  p,
+  video,
+  isHost,
+  presentersFull,
+  onAction,
+}: {
+  p: Participant;
+  video: "allow" | "remove" | "none";
+  isHost: boolean;
+  presentersFull: boolean;
+  onAction: (action: Action, identity?: string) => void;
+}) {
+  if (!isHost || p.isLocal) return null;
+  return (
+    <span className="flex shrink-0 flex-wrap justify-end gap-1">
+      <button className={SMALL_BUTTON} onClick={() => onAction("mute", p.identity)}>
+        Mute
+      </button>
+      {canTalk(p) ? (
+        <button
+          className={SMALL_BUTTON}
+          onClick={() => onAction("blockMic", p.identity)}
+        >
+          Block mic
+        </button>
+      ) : (
+        <button
+          className={SMALL_BUTTON}
+          onClick={() => onAction("unblockMic", p.identity)}
+        >
+          Unblock
+        </button>
+      )}
+      {video === "allow" && (
+        <button
+          className={SMALL_BUTTON}
+          disabled={presentersFull}
+          title={
+            presentersFull ? `Limit is ${MAX_PRESENTERS} on camera` : undefined
+          }
+          onClick={() => onAction("allowVideo", p.identity)}
+        >
+          Allow video
+        </button>
+      )}
+      {video === "remove" && (
+        <button
+          className={SMALL_BUTTON}
+          onClick={() => onAction("removeVideo", p.identity)}
+        >
+          Remove video
+        </button>
+      )}
+      <button className={SMALL_BUTTON} onClick={() => onAction("remove", p.identity)}>
+        Remove
+      </button>
+    </span>
+  );
+}
+
+const ROW =
+  "flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5";
 
 function PeoplePanel({
   isHost,
@@ -651,7 +761,7 @@ function PeoplePanel({
   onAction,
 }: {
   isHost: boolean;
-  participants: Participant[];
+  participants: Participant[]; // already in a steady order
   onAction: (action: Action, identity?: string) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -664,104 +774,25 @@ function PeoplePanel({
     .filter((p) => (p.name || "").toLowerCase().includes(query.toLowerCase()));
 
   const presentersFull = presenters.length >= MAX_PRESENTERS;
-  const small =
-    "rounded-full border border-neutral-700 px-3 py-1.5 text-xs hover:bg-neutral-800 disabled:opacity-40";
-
-   function MicIcon({ p }: { p: Participant }) {
-     if (!canTalk(p)) {
-       return <MicOffIcon className="h-4 w-4 shrink-0 text-red-400" />;
-     }
-     return p.isMicrophoneEnabled ? (
-       <MicOnIcon
-         className={`h-4 w-4 shrink-0 ${
-           p.isSpeaking ? "text-emerald-400" : "text-neutral-400"
-         }`}
-       />
-     ) : (
-       <MicOffIcon className="h-4 w-4 shrink-0 text-neutral-600" />
-     );
-   }
-
-  function HostButtons({
-    p,
-    video,
-  }: {
-    p: Participant;
-    video: "allow" | "remove" | "none";
-  }) {
-    if (!isHost || p.isLocal) return null;
-    return (
-      <span className="flex flex-wrap justify-end gap-1 shrink-0">
-        <button className={small} onClick={() => onAction("mute", p.identity)}>
-          Mute
-        </button>
-        {canTalk(p) ? (
-          <button
-            className={small}
-            onClick={() => onAction("blockMic", p.identity)}
-          >
-            Block mic
-          </button>
-        ) : (
-          <button
-            className={small}
-            onClick={() => onAction("unblockMic", p.identity)}
-          >
-            Unblock
-          </button>
-        )}
-        {video === "allow" && (
-          <button
-            className={small}
-            disabled={presentersFull}
-            title={
-              presentersFull
-                ? `Limit is ${MAX_PRESENTERS} on camera`
-                : undefined
-            }
-            onClick={() => onAction("allowVideo", p.identity)}
-          >
-            Allow video
-          </button>
-        )}
-        {video === "remove" && (
-          <button
-            className={small}
-            onClick={() => onAction("removeVideo", p.identity)}
-          >
-            Remove video
-          </button>
-        )}
-        <button
-          className={small}
-          onClick={() => onAction("remove", p.identity)}
-        >
-          Remove
-        </button>
-      </span>
-    );
-  }
+  const buttons = { isHost, presentersFull, onAction };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-5 text-sm">
+    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3 text-sm">
       <section>
-        <h3 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">
+        <h3 className="mb-2 text-xs uppercase tracking-wide text-neutral-500">
           Presenters ({presenters.length})
         </h3>
         <ul className="space-y-2">
           {presenters.map((p) => (
-            <li
-              key={p.identity}
-              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <MicIcon p={p} />
+            <li key={p.identity} className={ROW}>
+              <span className="flex min-w-0 items-center gap-2">
+                <MicState p={p} />
                 <span className="truncate">
                   {p.name || "Speaker"}
                   {p.isLocal ? " (you)" : ""}
                 </span>
               </span>
-              <HostButtons p={p} video="remove" />
+              <HostButtons p={p} video="remove" {...buttons} />
             </li>
           ))}
         </ul>
@@ -769,39 +800,39 @@ function PeoplePanel({
 
       {hands.length > 0 && (
         <section>
-          <h3 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">
+          <h3 className="mb-2 text-xs uppercase tracking-wide text-neutral-500">
             Hands raised ({hands.length})
           </h3>
           <ul className="space-y-2">
             {hands.map((p) => (
-              <li
-                key={p.identity}
-                className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <MicIcon p={p} />
+              <li key={p.identity} className={ROW}>
+                <span className="flex min-w-0 items-center gap-2">
+                  <MicState p={p} />
                   <span className="flex min-w-0 items-center gap-1.5">
                     <HandIcon className="h-4 w-4 shrink-0 text-amber-400" />
-                    <span className="truncate">{p.name || "Student"}</span>
+                    <span className="truncate">
+                      {p.name || "Student"}
+                      {p.isLocal ? " (you)" : ""}
+                    </span>
                   </span>
                 </span>
                 {isHost && (
-                  <span className="flex flex-wrap justify-end gap-1 shrink-0">
+                  <span className="flex shrink-0 flex-wrap justify-end gap-1">
                     <button
-                      className={small}
+                      className={SMALL_BUTTON}
                       disabled={presentersFull}
                       onClick={() => onAction("allowVideo", p.identity)}
                     >
                       Allow video
                     </button>
                     <button
-                      className={small}
+                      className={SMALL_BUTTON}
                       onClick={() => onAction("mute", p.identity)}
                     >
                       Mute
                     </button>
                     <button
-                      className={small}
+                      className={SMALL_BUTTON}
                       onClick={() => onAction("lowerHand", p.identity)}
                     >
                       Dismiss
@@ -815,35 +846,32 @@ function PeoplePanel({
       )}
 
       <section>
-        <h3 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">
+        <h3 className="mb-2 text-xs uppercase tracking-wide text-neutral-500">
           Everyone else ({others.length})
         </h3>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search people"
-          className="w-full mb-2 rounded bg-neutral-900 border border-neutral-800 px-2 py-2 text-sm"
+          className="mb-2 w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm outline-none focus:border-emerald-600"
         />
         <ul className="space-y-2">
           {others.slice(0, limit).map((p) => (
-            <li
-              key={p.identity}
-              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <MicIcon p={p} />
+            <li key={p.identity} className={ROW}>
+              <span className="flex min-w-0 items-center gap-2">
+                <MicState p={p} />
                 <span className="truncate">
                   {p.name || "Student"}
                   {p.isLocal ? " (you)" : ""}
                 </span>
               </span>
-              <HostButtons p={p} video="allow" />
+              <HostButtons p={p} video="allow" {...buttons} />
             </li>
           ))}
         </ul>
         {others.length > limit && (
           <button
-            className={`${small} mt-2`}
+            className={`${SMALL_BUTTON} mt-2`}
             onClick={() => setLimit((l) => l + 50)}
           >
             Show more ({others.length - limit})

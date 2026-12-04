@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";import { getTeacher } from "@/lib/teacher-auth";
+import { NextRequest, NextResponse } from "next/server";
+import { getTeacher } from "@/lib/teacher-auth";
 import { RECORDING_BUCKET, supabaseAdmin } from "@/lib/supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -8,12 +9,13 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-   if (!(await getTeacher(req))) {
-     return NextResponse.json(
-       { error: "Please sign in as a teacher" },
-       { status: 401 },
-     );
-   }
+  const teacher = await getTeacher(req);
+  if (!teacher) {
+    return NextResponse.json(
+      { error: "Please sign in again" },
+      { status: 401 },
+    );
+  }
   const { id } = await params;
   if (!UUID.test(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -24,6 +26,7 @@ export async function DELETE(
     .from("recordings")
     .select("file_path")
     .eq("id", id)
+    .eq("owner_id", teacher.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (!rec) return NextResponse.json({ error: "Not found" }, { status: 404 });

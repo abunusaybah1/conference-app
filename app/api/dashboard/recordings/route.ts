@@ -10,17 +10,19 @@ import { supabaseAdmin } from "@/lib/supabase";
 
 // All saved recordings, newest first. Protected by the teacher passcode.
 export async function GET(req: NextRequest) {
-   if (!(await getTeacher(req))) {
-     return NextResponse.json(
-       { error: "Please sign in as a teacher" },
-       { status: 401 },
-     );
-   }
+  const teacher = await getTeacher(req);
+  if (!teacher) {
+    return NextResponse.json(
+      { error: "Please sign in again" },
+      { status: 401 },
+    );
+  }
 
   try {
     const { data, error } = await supabaseAdmin()
       .from("recordings")
       .select(RECORDING_COLUMNS)
+      .eq("owner_id", teacher.id)
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(200);

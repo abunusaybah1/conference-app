@@ -64,7 +64,12 @@ export default function Home() {
   if (teacher.status === "out") {
     return (
       <main className="flex min-h-dvh items-center justify-center p-4">
-        <TeacherLogin title="Live classes" onSignIn={teacher.signIn} />
+        <TeacherLogin
+          title="Live classes"
+          onSignIn={teacher.signIn}
+          onSignUp={teacher.signUp}
+          onReset={teacher.sendReset}
+        />{" "}
       </main>
     );
   }

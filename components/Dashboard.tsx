@@ -78,7 +78,7 @@ export default function Dashboard() {
         const res = await authFetch("/api/dashboard/recordings");
         const data = await res.json().catch(() => ({}));
         if (res.status === 401) {
-          setError("This account is not allowed to view recordings.");
+          setError("Your session expired. Please sign in again.");
           setItems([]);
           return;
         }
@@ -162,7 +162,12 @@ export default function Dashboard() {
   if (status === "out") {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4">
-        <TeacherLogin title="Recordings" onSignIn={teacher.signIn} />
+        <TeacherLogin
+          title="Recordings"
+          onSignIn={teacher.signIn}
+          onSignUp={teacher.signUp}
+          onReset={teacher.sendReset}
+        />{" "}
         <Link
           href="/"
           className="text-sm text-neutral-500 underline hover:text-neutral-300"
@@ -182,8 +187,8 @@ export default function Dashboard() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Recordings</h1>
           <p className="text-sm text-neutral-400">
-            Audio recordings are kept for {RETENTION_DAYS} days, then deleted
-            automatically.
+            Your audio recordings are kept for {RETENTION_DAYS} days, then
+            deleted automatically.
           </p>
         </div>
         <div className="flex gap-2">

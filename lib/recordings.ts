@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { RETENTION_HOURS } from "@/lib/retention";
 
 export const RECORDING_COLUMNS =
-  "id, room_name, egress_id, file_path, status, size_bytes, duration_seconds, host_name, created_at, expires_at, deleted_at";
+  "id, room_name, egress_id, file_path, status, size_bytes, duration_seconds, host_name, created_at, expires_at, deleted_at, part";
 
 export type RecordingRow = {
   id: string;
@@ -18,6 +18,7 @@ export type RecordingRow = {
   created_at: string;
   expires_at: string | null;
   deleted_at: string | null;
+  part: number;
 };
 
 export function isDownloadable(r: RecordingRow | null): r is RecordingRow {

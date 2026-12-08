@@ -5,6 +5,7 @@ import { RETENTION_DAYS } from "@/lib/retention";
 
 type Item = {
   id: string;
+  part: number;
   status: "recording" | "ready" | "failed";
   created_at: string;
   duration_seconds: number | null;
@@ -24,6 +25,7 @@ export default function RecordingLinks({
   const [items, setItems] = useState<Item[] | null>(null); // null = checking
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState("");
+  const [totalParts, setTotalParts] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +46,7 @@ export default function RecordingLinks({
           return;
         }
         setProblem("");
+        setTotalParts(data.total_parts ?? 0);
         const list: Item[] = data.recordings ?? [];
         setItems(list);
         if (list.some((r) => r.status === "recording") && ++tries < 40) {
@@ -108,7 +111,16 @@ export default function RecordingLinks({
           key={r.id}
           className="space-y-3 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 text-left"
         >
-          <p className="text-sm font-medium">Class recording (audio)</p>
+          <p className="text-sm font-medium">
+            {totalParts > 1
+              ? `Part ${r.part} of ${totalParts} · ${new Date(
+                  r.created_at,
+                ).toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`
+              : "Class recording (audio)"}
+          </p>
 
           {r.status === "recording" && (
             <p className="text-sm text-neutral-400">

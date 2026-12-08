@@ -33,7 +33,11 @@ async function RecordingDetails({
 
   return (
     <Shell>
-      <h1 className="text-xl font-semibold">Class recording</h1>
+      <h1 className="text-xl font-semibold">
+        {rec.part > 1
+          ? `Class recording · Part ${rec.part}`
+          : "Class recording"}
+      </h1>
       <p className="text-sm text-neutral-400">
         {new Date(rec.created_at).toDateString()}
         {rec.duration_seconds

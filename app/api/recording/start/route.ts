@@ -46,15 +46,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Part number = every recording ever made for this class + 1.
+    // Deleted and failed ones still count, so numbers never shift.
+    const { count: partsSoFar, error: partError } = await db
+      .from("recordings")
+      .select("id", { count: "exact", head: true })
+      .eq("room_name", room);
+    if (partError) return fail(`Database: ${partError.message}`);
+
     const { egressId, filepath } = await startRecording(room);
 
-    const { error } = await db.from("recordings").insert({
-      room_name: room,
-      egress_id: egressId,
-      file_path: filepath,
-      host_name: member.name || null,
-      owner_id: cls.owner_id,
-    });
+        const { error } = await db.from("recordings").insert({
+          room_name: room,
+          egress_id: egressId,
+          file_path: filepath,
+          host_name: member.name || null,
+          owner_id: cls.owner_id,
+          part: (partsSoFar ?? 0) + 1,
+        });
 
     if (error) {
       // Don't record something we can't track

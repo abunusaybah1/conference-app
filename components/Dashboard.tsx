@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import TeacherLogin from "@/components/TeacherLogin";
 import { useTeacher } from "@/components/useTeacher";
 import { RETENTION_DAYS } from "@/lib/retention";
@@ -15,6 +15,8 @@ import {
 
 type Item = {
   id: string;
+  room_name: string;
+  part: number;
   status: "recording" | "ready" | "failed";
   created_at: string;
   host_name: string | null;
@@ -28,6 +30,21 @@ function fmtDate(iso: string) {
     weekday: "short",
     day: "numeric",
     month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function fmtDay(iso: string) {
+  return new Date(iso).toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+}
+
+function fmtTime(iso: string) {
+  return new Date(iso).toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -141,6 +158,25 @@ export default function Dashboard() {
     }
   }
 
+  // Group recordings of the same class: newest class first, parts ascending
+  const groups = useMemo(() => {
+    const byRoom = new Map<string, Item[]>();
+    for (const r of items ?? []) {
+      const list = byRoom.get(r.room_name);
+      if (list) list.push(r);
+      else byRoom.set(r.room_name, [r]);
+    }
+    return [...byRoom.entries()]
+      .map(([room, parts]) => {
+        parts.sort((a, b) => a.part - b.part);
+        const newest = Math.max(
+          ...parts.map((p) => new Date(p.created_at).getTime()),
+        );
+        return { room, parts, newest };
+      })
+      .sort((a, b) => b.newest - a.newest);
+  }, [items]);
+
   if (status === "loading") {
     return (
       <main className="flex min-h-dvh items-center justify-center">
@@ -246,90 +282,106 @@ export default function Dashboard() {
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {items.map((r) => {
-            const left = timeLeft(r.expires_at, now);
-            const details = [
-              r.host_name,
-              fmtDuration(r.duration_seconds),
-              fmtSize(r.size_bytes),
-            ]
-              .filter(Boolean)
-              .join(" · ");
+        <div className="space-y-6">
+          {groups.map((g) => {
+            const multi = g.parts.length > 1;
             return (
-              <li
-                key={r.id}
-                className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {fmtDate(r.created_at)}
-                    </p>
-                    {details && (
-                      <p className="mt-0.5 text-sm text-neutral-400">
-                        {details}
-                      </p>
-                    )}
-                  </div>
-                  {r.status === "ready" && (
-                    <span
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${
-                        left.soon
-                          ? "bg-amber-500/15 text-amber-300"
-                          : "bg-neutral-800 text-neutral-300"
-                      }`}
-                    >
-                      {left.text}
-                    </span>
-                  )}
-                  {r.status === "recording" && (
-                    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-500/15 px-2.5 py-1 text-xs text-red-300">
-                      <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-                      Recording…
-                    </span>
-                  )}
-                  {r.status === "failed" && (
-                    <span className="shrink-0 rounded-full bg-red-500/15 px-2.5 py-1 text-xs text-red-300">
-                      Failed
-                    </span>
-                  )}
-                </div>
-
-                {r.status !== "recording" && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {r.status === "ready" && (
-                      <>
-                        <a
-                          href={`/api/recording/${r.id}/download`}
-                          className="flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-medium hover:bg-emerald-500"
-                        >
-                          <DownloadIcon className="h-4 w-4" />
-                          Download
-                        </a>
-                        <button
-                          onClick={() => copy(r.id)}
-                          className="flex items-center gap-2 rounded-full border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800"
-                        >
-                          <CopyIcon className="h-4 w-4" />
-                          {copied === r.id ? "Copied" : "Copy link"}
-                        </button>
-                      </>
-                    )}
-                    <button
-                      onClick={() => remove(r.id)}
-                      disabled={busyId === r.id}
-                      className="ml-auto flex items-center gap-2 rounded-full border border-red-900/60 px-4 py-2 text-sm text-red-300 hover:bg-red-950/60 disabled:opacity-50"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                      {busyId === r.id ? "Deleting…" : "Delete"}
-                    </button>
-                  </div>
+              <section key={g.room} className="space-y-3">
+                {multi && (
+                  <h2 className="px-1 text-sm font-medium text-neutral-300">
+                    {fmtDay(g.parts[0].created_at)} · {g.parts.length} parts
+                  </h2>
                 )}
-              </li>
+                <ul className="space-y-3">
+                  {g.parts.map((r) => {
+                    const left = timeLeft(r.expires_at, now);
+                    const details = [
+                      r.host_name,
+                      fmtDuration(r.duration_seconds),
+                      fmtSize(r.size_bytes),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <li
+                        key={r.id}
+                        className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">
+                              {multi
+                                ? `Part ${r.part} · ${fmtTime(r.created_at)}`
+                                : fmtDate(r.created_at)}
+                            </p>
+                            {details && (
+                              <p className="mt-0.5 text-sm text-neutral-400">
+                                {details}
+                              </p>
+                            )}
+                          </div>
+                          {r.status === "ready" && (
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${
+                                left.soon
+                                  ? "bg-amber-500/15 text-amber-300"
+                                  : "bg-neutral-800 text-neutral-300"
+                              }`}
+                            >
+                              {left.text}
+                            </span>
+                          )}
+                          {r.status === "recording" && (
+                            <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-500/15 px-2.5 py-1 text-xs text-red-300">
+                              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                              Recording…
+                            </span>
+                          )}
+                          {r.status === "failed" && (
+                            <span className="shrink-0 rounded-full bg-red-500/15 px-2.5 py-1 text-xs text-red-300">
+                              Failed
+                            </span>
+                          )}
+                        </div>
+
+                        {r.status !== "recording" && (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {r.status === "ready" && (
+                              <>
+                                <a
+                                  href={`/api/recording/${r.id}/download`}
+                                  className="flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-medium hover:bg-emerald-500"
+                                >
+                                  <DownloadIcon className="h-4 w-4" />
+                                  Download
+                                </a>
+                                <button
+                                  onClick={() => copy(r.id)}
+                                  className="flex items-center gap-2 rounded-full border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800"
+                                >
+                                  <CopyIcon className="h-4 w-4" />
+                                  {copied === r.id ? "Copied" : "Copy link"}
+                                </button>
+                              </>
+                            )}
+                            <button
+                              onClick={() => remove(r.id)}
+                              disabled={busyId === r.id}
+                              className="ml-auto flex items-center gap-2 rounded-full border border-red-900/60 px-4 py-2 text-sm text-red-300 hover:bg-red-950/60 disabled:opacity-50"
+                            >
+                              <TrashIcon className="h-4 w-4" />
+                              {busyId === r.id ? "Deleting…" : "Delete"}
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             );
           })}
-        </ul>
+        </div>
       )}
     </main>
   );

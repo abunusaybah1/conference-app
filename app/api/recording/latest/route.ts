@@ -8,8 +8,8 @@ import {
 } from "@/lib/recordings";
 import { supabaseAdmin } from "@/lib/supabase";
 
-// Recordings of the caller's own class. Used by the "class ended" screen,
-// which polls this until the file is ready.
+// Recordings of the caller's own class, first part first. Used by the
+// "class ended" screen, which polls this until the files are ready.
 export async function GET(req: NextRequest) {
   const member = await getMember(req);
   if (!member) {
@@ -17,23 +17,33 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const { data, error } = await supabaseAdmin()
+    const db = supabaseAdmin();
+
+    const { data, error } = await db
       .from("recordings")
       .select(RECORDING_COLUMNS)
       .eq("room_name", member.room)
       .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(5);
+      .order("part", { ascending: true })
+      .limit(20);
     if (error) throw new Error(`Database: ${error.message}`);
+
+    // Total parts ever made for this class (deleted ones included)
+    const { count: totalParts } = await db
+      .from("recordings")
+      .select("id", { count: "exact", head: true })
+      .eq("room_name", member.room);
 
     const rows = await Promise.all(
       ((data ?? []) as RecordingRow[]).map(refreshRecording),
     );
     return NextResponse.json({
+      total_parts: totalParts ?? rows.length,
       recordings: rows
         .filter((r) => r.status !== "ready" || isDownloadable(r))
         .map((r) => ({
           id: r.id,
+          part: r.part,
           status: r.status,
           created_at: r.created_at,
           duration_seconds: r.duration_seconds,

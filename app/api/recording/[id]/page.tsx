@@ -34,6 +34,7 @@ async function RecordingDetails({
   return (
     <Shell>
       <h1 className="text-xl font-semibold">
+        {rec.room_name}
         {rec.part > 1
           ? `Class recording · Part ${rec.part}`
           : "Class recording"}

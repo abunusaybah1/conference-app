@@ -39,6 +39,8 @@ export async function GET(req: NextRequest) {
         .filter((r) => r.status !== "ready" || isDownloadable(r))
         .map((r) => ({
           id: r.id,
+          room_name: r.room_name,
+          part: r.part,
           status: r.status,
           created_at: r.created_at,
           host_name: r.host_name,

@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import RoomShell from "./RoomShell";
+import { ROOM_NAME_RE } from "@/lib/room-keys";
+import { supabaseAdmin } from "@/lib/supabase";
 
 type Props = {
   params: Promise<{ room: string }>;
@@ -10,7 +12,17 @@ async function RoomLoader({ params, searchParams }: Props) {
   const { room } = await params;
   const { hk } = await searchParams;
 
-  return <RoomShell room={room} hostKey={hk ?? ""} />;
+  let title = "";
+  if (ROOM_NAME_RE.test(room)) {
+    const { data } = await supabaseAdmin()
+      .from("classes")
+      .select("title")
+      .eq("room_name", room)
+      .maybeSingle();
+    title = data?.title ?? "";
+  }
+
+  return <RoomShell room={room} hostKey={hk ?? ""} title={title} />;
 }
 
 export default function RoomPage(props: Props) {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TeacherLogin from "@/components/TeacherLogin";
 import { useTeacher } from "@/components/useTeacher";
 import { CopyIcon } from "@/components/room/icons";
@@ -14,12 +14,35 @@ export default function Home() {
   const [links, setLinks] = useState<{ host: string; join: string } | null>(
     null,
   );
+  const [title, setTitle] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
+
+  const { status, authFetch } = teacher;
+
+  // Quick-pick chips from your earlier classes
+  useEffect(() => {
+    if (status !== "in") return;
+    let cancelled = false;
+    authFetch("/api/rooms")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled) setRecent(d.titles ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [status, authFetch]);
 
   async function create() {
     setLoading(true);
     setError("");
     try {
-      const res = await teacher.authFetch("/api/rooms", { method: "POST" });
+      const res = await teacher.authFetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return setError(data.error ?? "Something went wrong");
       setLinks({
@@ -96,6 +119,33 @@ export default function Home() {
 
         {!links && (
           <div className="space-y-4 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5">
+            <div className="space-y-2">
+              <label className="text-sm font-medium" htmlFor="class-title">
+                Class name
+              </label>
+              <input
+                id="class-title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={60}
+                placeholder="e.g. Sarf, Nahw, Arabiyyah · Class 2"
+                className="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-base outline-none focus:border-emerald-600"
+              />
+              {recent.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {recent.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTitle(t)}
+                      className="rounded-full bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-700"
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <p className="text-sm text-neutral-400">
               You will get a host link for you and a student link to share.
             </p>
@@ -113,7 +163,11 @@ export default function Home() {
         {links && (
           <div className="space-y-4 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5 text-sm">
             <div className="space-y-2">
-              <p className="font-medium">Your host link</p>
+              <p className="font-medium">
+                {title.trim()
+                  ? `${title.trim()} · host link`
+                  : "Your host link"}
+              </p>
               <p className="text-xs text-neutral-400">Keep this private.</p>
               <p className="break-all rounded-xl bg-neutral-950 p-3 text-neutral-300">
                 {links.host}

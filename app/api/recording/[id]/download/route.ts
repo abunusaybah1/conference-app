@@ -21,11 +21,24 @@ export async function GET(
     );
   }
 
-  const { data, error } = await supabaseAdmin()
-    .storage.from(RECORDING_BUCKET)
-    .createSignedUrl(rec.file_path, 60, {
-      download: `class-${rec.created_at.slice(0, 10)}.ogg`,
-    });
+   const db = supabaseAdmin();
+   const { data: cls } = await db
+     .from("classes")
+     .select("title")
+     .eq("room_name", rec.room_name)
+     .maybeSingle();
+   const slug =
+     (cls?.title ?? "")
+       .toLowerCase()
+       .replace(/[^a-z0-9]+/g, "-")
+       .replace(/^-+|-+$/g, "")
+       .slice(0, 40) || "class";
+
+   const { data, error } = await db.storage
+     .from(RECORDING_BUCKET)
+     .createSignedUrl(rec.file_path, 60, {
+       download: `${slug}-${rec.created_at.slice(0, 10)}-part${rec.part}.ogg`,
+     });
 
   if (error || !data) {
     console.error("signed url failed", error);

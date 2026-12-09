@@ -54,6 +54,7 @@ function BarButton({
 }
 
 export function TopBar({
+  title,
   roleLabel,
   videoLive,
   elapsed,
@@ -64,6 +65,7 @@ export function TopBar({
   handsCount,
   unread,
 }: {
+  title?: string;
   roleLabel: string;
   videoLive: boolean;
   elapsed: string;
@@ -84,6 +86,11 @@ export function TopBar({
         <span className="font-mono text-sm tabular-nums text-neutral-400">
           {elapsed}
         </span>
+        {title && (
+          <span className="truncate text-sm font-medium text-neutral-100">
+            {title}
+          </span>
+        )}
         <span className="hidden truncate text-sm text-neutral-300 sm:block">
           {roleLabel}
         </span>

@@ -124,9 +124,9 @@ function readName(): string {
   }
 }
 
-type Props = { room: string; hostKey: string };
+type Props = { room: string; hostKey: string; title: string };
 
-export default function RoomClient({ room, hostKey }: Props) {
+export default function RoomClient({ room, hostKey, title }: Props) {
   // On load / refresh: reconnect automatically if this tab already joined
   const [saved] = useState(() => readSaved(room));
   const [name, setName] = useState(() => saved?.name ?? readName());
@@ -184,7 +184,10 @@ export default function RoomClient({ room, hostKey }: Props) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-5 p-4 text-center">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold">You left the class</h1>
+          {title && (
+            <p className="text-sm font-medium text-emerald-400">{title}</p>
+          )}
+          <h1 className="text-xl font-semibold">You left the class</h1>{" "}
           <p className="text-sm text-neutral-400">
             Or the teacher has ended it.
           </p>
@@ -205,6 +208,9 @@ export default function RoomClient({ room, hostKey }: Props) {
       <main className="flex min-h-dvh items-center justify-center p-4">
         <div className="w-full max-w-sm space-y-5 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-6">
           <div className="space-y-1">
+            {title && (
+              <p className="text-sm font-medium text-emerald-400">{title}</p>
+            )}
             <h1 className="text-2xl font-semibold tracking-tight">
               {hostKey ? "Start class" : "Join class"}
             </h1>
@@ -248,7 +254,7 @@ export default function RoomClient({ room, hostKey }: Props) {
       onDisconnected={handleDisconnected}
       className="!h-dvh flex flex-col bg-neutral-950"
     >
-      <Classroom room={room} token={token} isHost={isHost} />
+      <Classroom room={room} token={token} isHost={isHost} title={title} />
     </LiveKitRoom>
   );
 }
@@ -314,10 +320,12 @@ function Classroom({
   room,
   token,
   isHost,
+  title,
 }: {
   room: string;
   token: string;
   isHost: boolean;
+  title: string;
 }) {
   useRoomRerender();
 
@@ -474,6 +482,7 @@ function Classroom({
       <RoomAudioRenderer volume={speakerMuted ? 0 : volume} />
 
       <TopBar
+        title={title}
         roleLabel={
           isHost
             ? "You are the host"
@@ -707,7 +716,10 @@ function HostButtons({
   if (!isHost || p.isLocal) return null;
   return (
     <span className="flex shrink-0 flex-wrap justify-end gap-1">
-      <button className={SMALL_BUTTON} onClick={() => onAction("mute", p.identity)}>
+      <button
+        className={SMALL_BUTTON}
+        onClick={() => onAction("mute", p.identity)}
+      >
         Mute
       </button>
       {canTalk(p) ? (
@@ -745,15 +757,17 @@ function HostButtons({
           Remove video
         </button>
       )}
-      <button className={SMALL_BUTTON} onClick={() => onAction("remove", p.identity)}>
+      <button
+        className={SMALL_BUTTON}
+        onClick={() => onAction("remove", p.identity)}
+      >
         Remove
       </button>
     </span>
   );
 }
 
-const ROW =
-  "flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5";
+const ROW = "flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5";
 
 function PeoplePanel({
   isHost,

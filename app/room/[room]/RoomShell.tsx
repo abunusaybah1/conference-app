@@ -13,6 +13,10 @@ const RoomClient = dynamic(() => import("./RoomClient"), {
   ),
 });
 
-export default function RoomShell(props: { room: string; hostKey: string }) {
+export default function RoomShell(props: {
+  room: string;
+  hostKey: string;
+  title: string;
+}) {
   return <RoomClient {...props} />;
 }

@@ -34,6 +34,19 @@ export async function GET(req: NextRequest) {
       ),
     );
 
+    // Class names, for the dashboard headers
+    const roomNames = [...new Set(rows.map((r) => r.room_name))];
+    const titles = new Map<string, string>();
+    if (roomNames.length > 0) {
+      const { data: cls } = await supabaseAdmin()
+        .from("classes")
+        .select("room_name, title")
+        .in("room_name", roomNames);
+      for (const c of cls ?? []) {
+        if (c.title) titles.set(c.room_name, c.title);
+      }
+    }
+
     return NextResponse.json({
       recordings: rows
         .filter((r) => r.status !== "ready" || isDownloadable(r))
@@ -47,6 +60,7 @@ export async function GET(req: NextRequest) {
           duration_seconds: r.duration_seconds,
           size_bytes: r.size_bytes,
           expires_at: r.expires_at,
+          class_title: titles.get(r.room_name) ?? null,
         })),
     });
   } catch (err) {

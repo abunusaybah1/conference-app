@@ -23,6 +23,7 @@ type Item = {
   duration_seconds: number | null;
   size_bytes: number | null;
   expires_at: string | null;
+  class_title: string | null;
 };
 
 function fmtDate(iso: string) {
@@ -172,7 +173,7 @@ export default function Dashboard() {
         const newest = Math.max(
           ...parts.map((p) => new Date(p.created_at).getTime()),
         );
-        return { room, parts, newest };
+        return { room, parts, newest, title: parts[0].class_title };
       })
       .sort((a, b) => b.newest - a.newest);
   }, [items]);
@@ -287,9 +288,15 @@ export default function Dashboard() {
             const multi = g.parts.length > 1;
             return (
               <section key={g.room} className="space-y-3">
-                {multi && (
+                {(multi || g.title) && (
                   <h2 className="px-1 text-sm font-medium text-neutral-300">
-                    {fmtDay(g.parts[0].created_at)} · {g.parts.length} parts
+                    {[
+                      g.title,
+                      fmtDay(g.parts[0].created_at),
+                      multi ? `${g.parts.length} parts` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </h2>
                 )}
                 <ul className="space-y-3">

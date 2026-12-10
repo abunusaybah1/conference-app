@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
       .eq("room_name", member.room);
 
     const rows = await Promise.all(
-      ((data ?? []) as RecordingRow[]).map(refreshRecording),
+      ((data ?? []) as RecordingRow[]).map((r) => refreshRecording(r)),
     );
     return NextResponse.json({
       total_parts: totalParts ?? rows.length,

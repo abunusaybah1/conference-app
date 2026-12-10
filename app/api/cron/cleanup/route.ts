@@ -23,7 +23,9 @@ export async function GET(req: NextRequest) {
     .select(RECORDING_COLUMNS)
     .eq("status", "recording");
   for (const r of (open ?? []) as RecordingRow[]) {
-    await refreshRecording(r).catch((e) => console.error("refresh failed", e));
+    await refreshRecording(r, { force: true }).catch((e) =>
+      console.error("refresh failed", e),
+    );
   }
 
   // 2) Delete expired recordings

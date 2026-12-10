@@ -1,10 +1,10 @@
-import { EgressStatus } from "livekit-server-sdk";
+import { EgressInfo, EgressStatus } from "livekit-server-sdk";
 import { getEgressClient } from "@/lib/egress";
 import { supabaseAdmin } from "@/lib/supabase";
 import { RETENTION_HOURS } from "@/lib/retention";
 
 export const RECORDING_COLUMNS =
-  "id, room_name, egress_id, file_path, status, size_bytes, duration_seconds, host_name, created_at, expires_at, deleted_at, part";
+  "id, room_name, egress_id, file_path, status, size_bytes, duration_seconds, host_name, created_at, expires_at, deleted_at, part, checked_at";
 
 export type RecordingRow = {
   id: string;
@@ -19,7 +19,12 @@ export type RecordingRow = {
   expires_at: string | null;
   deleted_at: string | null;
   part: number;
+  checked_at: string | null;
 };
+
+// Pages that only read (students, dashboard) may ask LiveKit about an
+// unfinished recording at most this often, per recording, in total.
+const CHECK_EVERY_MS = 15_000;
 
 export function isDownloadable(r: RecordingRow | null): r is RecordingRow {
   return (
@@ -31,40 +36,40 @@ export function isDownloadable(r: RecordingRow | null): r is RecordingRow {
   );
 }
 
-// While a row says "recording", ask LiveKit whether the file is finished.
-// When it is, store the size/duration and start the 48-hour clock from the
-// moment the recording ended.
-export async function refreshRecording(
+async function settle(
   row: RecordingRow,
+  patch: Partial<RecordingRow>,
+): Promise<RecordingRow> {
+  const db = supabaseAdmin();
+  const { data } = await db
+    .from("recordings")
+    .update(patch)
+    .eq("id", row.id)
+    .eq("status", "recording")
+    .select(RECORDING_COLUMNS)
+    .maybeSingle();
+  if (data) return data as RecordingRow;
+  // Someone else settled it first: read the current state
+  const { data: current } = await db
+    .from("recordings")
+    .select(RECORDING_COLUMNS)
+    .eq("id", row.id)
+    .maybeSingle();
+  return (current as RecordingRow | null) ?? row;
+}
+
+// Turn what LiveKit says about a recording into our row. Used by the webhook,
+// the cron job and the read-path check below.
+export async function applyEgressInfo(
+  row: RecordingRow,
+  info: EgressInfo | undefined,
 ): Promise<RecordingRow> {
   if (row.status !== "recording") return row;
-
-  const db = supabaseAdmin();
-  const list = await getEgressClient().listEgress({ egressId: row.egress_id });
-  const info = list[0];
-
-  async function settle(patch: Partial<RecordingRow>) {
-    const { data } = await db
-      .from("recordings")
-      .update(patch)
-      .eq("id", row.id)
-      .eq("status", "recording")
-      .select(RECORDING_COLUMNS)
-      .maybeSingle();
-    if (data) return data as RecordingRow;
-    // Someone else settled it first: read the current state
-    const { data: current } = await db
-      .from("recordings")
-      .select(RECORDING_COLUMNS)
-      .eq("id", row.id)
-      .maybeSingle();
-    return (current as RecordingRow | null) ?? row;
-  }
 
   if (!info) {
     // LiveKit no longer knows this recording: give up after an hour
     if (Date.now() - new Date(row.created_at).getTime() > 3600_000) {
-      return settle({ status: "failed" });
+      return settle(row, { status: "failed" });
     }
     return row;
   }
@@ -76,7 +81,7 @@ export async function refreshRecording(
     const endedMs = Number(info.endedAt) / 1e6; // nanoseconds -> ms
     const ended =
       Number.isFinite(endedMs) && endedMs > 0 ? endedMs : Date.now();
-    return settle({
+    return settle(row, {
       status: "ready",
       size_bytes: file ? Number(file.size) : null,
       duration_seconds: file ? Math.round(Number(file.duration) / 1e9) : null,
@@ -95,10 +100,37 @@ export async function refreshRecording(
       EgressStatus[info.status],
       info.error,
     );
-    return settle({ status: "failed" });
+    return settle(row, { status: "failed" });
   }
 
   return row; // still starting, active or ending
+}
+
+// While a row says "recording", ask LiveKit whether the file is finished.
+// Normally the webhook settles it first; this is the safety net. Without
+// `force`, only one request per recording per CHECK_EVERY_MS actually calls
+// LiveKit, no matter how many people are polling.
+export async function refreshRecording(
+  row: RecordingRow,
+  opts: { force?: boolean } = {},
+): Promise<RecordingRow> {
+  if (row.status !== "recording") return row;
+
+  if (!opts.force) {
+    const cutoff = new Date(Date.now() - CHECK_EVERY_MS).toISOString();
+    const { data: claimed } = await supabaseAdmin()
+      .from("recordings")
+      .update({ checked_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("status", "recording")
+      .or(`checked_at.is.null,checked_at.lt.${cutoff}`)
+      .select("id")
+      .maybeSingle();
+    if (!claimed) return row; // someone checked a moment ago
+  }
+
+  const list = await getEgressClient().listEgress({ egressId: row.egress_id });
+  return applyEgressInfo(row, list[0]);
 }
 
 export async function getRecording(id: string): Promise<RecordingRow | null> {

@@ -6,7 +6,7 @@ import { useTeacher } from "@/components/useTeacher";
 import { useMe } from "@/components/useMe";
 
 // No menu inside a live class or on the password-reset page
-const HIDDEN = ["/room", "/recording", "/reset-password"];
+const HIDDEN = ["/room", "/recording", "/api/recording", "/reset-password"];
 
 export default function AppNav() {
   const pathname = usePathname();

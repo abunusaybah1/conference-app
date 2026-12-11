@@ -23,12 +23,16 @@ export default function StudentsManager() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [reload, setReload] = useState(0); // bump to fetch again
 
-  const loadCourses = useCallback(
-    async (select?: string) => {
-      try {
-        const res = await authFetch("/api/courses");
+  // The list of classes
+  useEffect(() => {
+    if (status !== "in") return;
+    let alive = true;
+    authFetch("/api/courses")
+      .then(async (res) => {
         const data = await res.json().catch(() => ({}));
+        if (!alive) return;
         if (!res.ok) {
           setError(data.error ?? "Could not load classes");
           setCourses([]);
@@ -36,44 +40,41 @@ export default function StudentsManager() {
         }
         const list: Course[] = data.courses ?? [];
         setCourses(list);
-        setSelected(
-          (cur) =>
-            select ??
-            (list.some((c) => c.id === cur) ? cur : (list[0]?.id ?? "")),
+        setSelected((cur) =>
+          list.some((c) => c.id === cur) ? cur : (list[0]?.id ?? ""),
         );
-      } catch {
-        setError("Network error. Check your connection.");
-        setCourses([]);
-      }
-    },
-    [authFetch],
-  );
+      })
+      .catch(() => {
+        if (alive) {
+          setError("Network error. Check your connection.");
+          setCourses([]);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [status, authFetch, reload]);
 
-  const loadStudents = useCallback(
-    async (id: string) => {
-      if (!id) return;
-      try {
-        const res = await authFetch(`/api/courses/${id}`);
+  // The students of the selected class
+  useEffect(() => {
+    if (status !== "in" || !selected) return;
+    let alive = true;
+    authFetch(`/api/courses/${selected}`)
+      .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (res.ok) {
+        if (alive && res.ok) {
           setStudents(
             (data.students ?? []).map((s: { email: string }) => s.email),
           );
         }
-      } catch {
+      })
+      .catch(() => {
         /* keep the list we have */
-      }
-    },
-    [authFetch],
-  );
-
-  useEffect(() => {
-    if (status === "in") void loadCourses();
-  }, [status, loadCourses]);
-
-  useEffect(() => {
-    void loadStudents(selected);
-  }, [selected, loadStudents]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [status, selected, authFetch, reload]);
 
   async function send(url: string, init: RequestInit) {
     setBusy(true);
@@ -105,7 +106,9 @@ export default function StudentsManager() {
     });
     if (data) {
       setNewName("");
-      await loadCourses(data.id);
+      setStudents([]);
+      setSelected(data.id);
+      setReload((n) => n + 1);
     }
   }
 
@@ -124,7 +127,7 @@ export default function StudentsManager() {
             ? ` Skipped (not valid): ${data.invalid.join(", ")}`
             : ""),
       );
-      await Promise.all([loadStudents(selected), loadCourses(selected)]);
+      setReload((n) => n + 1);
     }
   }
 
@@ -133,8 +136,7 @@ export default function StudentsManager() {
       `/api/courses/${selected}?email=${encodeURIComponent(email)}`,
       { method: "DELETE" },
     );
-    if (data)
-      await Promise.all([loadStudents(selected), loadCourses(selected)]);
+    if (data) setReload((n) => n + 1);
   }
 
   async function deleteCourse() {
@@ -150,7 +152,7 @@ export default function StudentsManager() {
     const data = await send(`/api/courses/${selected}`, { method: "DELETE" });
     if (data) {
       setStudents([]);
-      await loadCourses();
+      setReload((n) => n + 1);
     }
   }
 

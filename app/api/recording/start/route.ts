@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     // Whose class is this? The recording goes into their dashboard.
     const { data: cls, error: clsError } = await db
       .from("classes")
-      .select("owner_id")
+      .select("owner_id, allow_recording")
       .eq("room_name", room)
       .maybeSingle();
     if (clsError) return fail(`Database: ${clsError.message}`);
@@ -29,6 +29,13 @@ export async function POST(req: NextRequest) {
       return fail(
         "This class has no owner. Start a new class from the home page.",
         409,
+      );
+    }
+
+    if (!cls.allow_recording) {
+      return fail(
+        "Recording is not switched on for this class. Ask your teacher.",
+        403,
       );
     }
 
@@ -56,14 +63,14 @@ export async function POST(req: NextRequest) {
 
     const { egressId, filepath } = await startRecording(room);
 
-        const { error } = await db.from("recordings").insert({
-          room_name: room,
-          egress_id: egressId,
-          file_path: filepath,
-          host_name: member.name || null,
-          owner_id: cls.owner_id,
-          part: (partsSoFar ?? 0) + 1,
-        });
+    const { error } = await db.from("recordings").insert({
+      room_name: room,
+      egress_id: egressId,
+      file_path: filepath,
+      host_name: member.name || null,
+      owner_id: cls.owner_id,
+      part: (partsSoFar ?? 0) + 1,
+    });
 
     if (error) {
       // Don't record something we can't track

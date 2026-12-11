@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAccount } from "@/lib/teacher-auth";
-import { UUID_RE } from "@/lib/courses";
+import { getAccess } from "@/lib/access";
+import { UUID_RE } from "@/lib/cohorts";
 import { RETENTION_DAYS } from "@/lib/retention";
 import { supabaseAdmin } from "@/lib/supabase";
 
-// Recordings of the classes this student is enrolled in.
-// ?course=<id> for one class, or ?course=all
+// Recordings of the classes this person belongs to.
+// ?course=<class id> for one class, or ?course=all
 export async function GET(req: NextRequest) {
   const account = await getAccount(req);
   if (!account) {
@@ -21,12 +22,8 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const db = supabaseAdmin();
-  const { data: enr } = await db
-    .from("enrollments")
-    .select("course_id")
-    .eq("email", account.email);
-  const enrolled = (enr ?? []).map((e) => e.course_id as string);
+  const access = await getAccess(account);
+  const enrolled = access.memberships.map((m) => m.cohort_id);
   if (enrolled.length === 0) return NextResponse.json({ recordings: [] });
 
   const wanted = req.nextUrl.searchParams.get("course") ?? "all";
@@ -34,35 +31,40 @@ export async function GET(req: NextRequest) {
   if (wanted !== "all") {
     if (!UUID_RE.test(wanted) || !enrolled.includes(wanted)) {
       return NextResponse.json(
-        { error: "You are not enrolled in that class" },
+        { error: "You are not in that class" },
         { status: 403 },
       );
     }
     ids = [wanted];
   }
-
-  const { data: courses } = await db
-    .from("courses")
-    .select("id, name")
-    .in("id", ids);
-  const nameOf = new Map<string, string>(
-    (courses ?? []).map((c) => [c.id, c.name] as [string, string]),
+  const nameOf = new Map(
+    access.memberships.map((m) => [m.cohort_id, m.cohort_name]),
   );
 
+  const db = supabaseAdmin();
   // Recordings only live a few days, so only look at recent sessions
   const since = new Date(
     Date.now() - (RETENTION_DAYS + 2) * 86400_000,
   ).toISOString();
   const { data: sessions } = await db
     .from("classes")
-    .select("room_name, course_id")
-    .in("course_id", ids)
+    .select("room_name, cohort_id, title")
+    .in("cohort_id", ids)
     .gte("created_at", since)
     .limit(500);
-  const courseOfRoom = new Map<string, string>(
-    (sessions ?? []).map((s) => [s.room_name, s.course_id] as [string, string]),
+  const sessionOf = new Map<
+    string,
+    { cohort_id: string; title: string | null }
+  >(
+    (sessions ?? []).map(
+      (s) =>
+        [s.room_name, { cohort_id: s.cohort_id, title: s.title }] as [
+          string,
+          never,
+        ],
+    ),
   );
-  const rooms = [...courseOfRoom.keys()];
+  const rooms = [...sessionOf.keys()];
   if (rooms.length === 0) return NextResponse.json({ recordings: [] });
 
   const { data: recs, error } = await db
@@ -85,11 +87,13 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     recordings: (recs ?? []).map((r) => {
-      const courseId = courseOfRoom.get(r.room_name) ?? "";
+      const s = sessionOf.get(r.room_name);
+      const cohortId = s?.cohort_id ?? "";
       return {
         ...r,
-        course_id: courseId,
-        course_name: nameOf.get(courseId) ?? "",
+        course_id: cohortId,
+        course_name: nameOf.get(cohortId) ?? "",
+        subject: s?.title ?? null,
       };
     }),
   });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import TeacherLogin from "@/components/TeacherLogin";
 import { useTeacher } from "@/components/useTeacher";
 import { LockIcon, TrashIcon } from "@/components/room/icons";

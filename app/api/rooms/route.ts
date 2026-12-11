@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { newRoomName, signHostKey } from "@/lib/room-keys";
-import { getAccount, getTeacher, isTeacher } from "@/lib/teacher-auth";
-import { findOrCreateCourse } from "@/lib/courses";
-import { MAX_CLASSES_PER_DAY } from "@/lib/retention";
+import { getAccount } from "@/lib/teacher-auth";
+import { getAccess } from "@/lib/access";
+import { UUID_RE } from "@/lib/cohorts";
+import { MAX_CLASSES_PER_DAY, REP_MAX_SESSIONS_PER_DAY } from "@/lib/limits";
 import { supabaseAdmin } from "@/lib/supabase";
 
-// Your most recent class names (for the quick-pick chips on the start page)
+// Subjects you used recently (quick-pick chips on the start page)
 export async function GET(request: NextRequest) {
-  const teacher = await getTeacher(request);
-  if (!teacher) {
+  const account = await getAccount(request);
+  if (!account) {
     return NextResponse.json({ error: "Please sign in" }, { status: 401 });
   }
-
   const { data } = await supabaseAdmin()
     .from("classes")
     .select("title, created_at")
-    .eq("owner_id", teacher.id)
+    .eq("started_by", account.id)
     .not("title", "is", null)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -33,8 +33,8 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ titles });
 }
 
-// Only teachers can create classes. We remember who owns it, so the
-// recordings end up in that person's dashboard only.
+// Start a live session. Teachers: for any of their classes (or none).
+// Class reps: only for a class they are rep of, with tighter limits.
 export async function POST(request: NextRequest) {
   const account = await getAccount(request);
   if (!account) {
@@ -43,53 +43,91 @@ export async function POST(request: NextRequest) {
       { status: 401 },
     );
   }
-  if (!(await isTeacher(account.id))) {
-    return NextResponse.json(
-      {
-        error:
-          "This account is not set up to start classes. Students: open the student page instead.",
-      },
-      { status: 403 },
-    );
-  }
+
+  const body = await request.json().catch(() => ({}));
+  const subject =
+    String(body.subject ?? "")
+      .trim()
+      .slice(0, 60) || null;
+  const cohortId =
+    typeof body.cohortId === "string" && UUID_RE.test(body.cohortId)
+      ? body.cohortId
+      : null;
 
   const db = supabaseAdmin();
+  const access = await getAccess(account);
 
-  // Daily cap per account
+  let ownerId: string;
+  let role: "teacher" | "rep";
+  let allowRecording = true;
+  let dailyLimit: number;
+
+  if (access.isTeacher) {
+    if (cohortId) {
+      const { data: cohort } = await db
+        .from("cohorts")
+        .select("id")
+        .eq("id", cohortId)
+        .eq("owner_id", account.id)
+        .eq("status", "active")
+        .maybeSingle();
+      if (!cohort) {
+        return NextResponse.json(
+          { error: "That class was not found" },
+          { status: 404 },
+        );
+      }
+    }
+    ownerId = account.id;
+    role = "teacher";
+    dailyLimit = MAX_CLASSES_PER_DAY;
+  } else {
+    const rep = access.memberships.find(
+      (m) =>
+        m.cohort_id === cohortId &&
+        m.role === "rep" &&
+        m.can_start_class &&
+        m.status === "active",
+    );
+    if (!rep) {
+      return NextResponse.json(
+        { error: "This account can't start live classes for that class." },
+        { status: 403 },
+      );
+    }
+    ownerId = rep.owner_id; // the teacher owns the session and its recording
+    role = "rep";
+    allowRecording = rep.can_record;
+    dailyLimit = REP_MAX_SESSIONS_PER_DAY;
+  }
+
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
   const { count } = await db
     .from("classes")
     .select("id", { count: "exact", head: true })
-    .eq("owner_id", account.id)
+    .eq("started_by", account.id)
     .gte("created_at", since);
-  if ((count ?? 0) >= MAX_CLASSES_PER_DAY) {
+  if ((count ?? 0) >= dailyLimit) {
     return NextResponse.json(
       {
-        error: `You have started ${MAX_CLASSES_PER_DAY} classes in the last 24 hours. Please try again later.`,
+        error: `You can start at most ${dailyLimit} live classes in 24 hours. Please try again later.`,
       },
       { status: 429 },
     );
   }
 
-  const body = await request.json().catch(() => ({}));
-  const title =
-    String(body.title ?? "")
-      .trim()
-      .slice(0, 60) || null;
-
   const room = newRoomName();
-
-  try {
-    const courseId = title ? await findOrCreateCourse(account.id, title) : null;
-    const { error } = await db.from("classes").insert({
-      room_name: room,
-      owner_id: account.id,
-      title,
-      course_id: courseId,
-    });
-    if (error) throw new Error(error.message);
-  } catch (err) {
-    console.error("could not save class", err);
+  const { error } = await db.from("classes").insert({
+    room_name: room,
+    owner_id: ownerId,
+    title: subject,
+    cohort_id: cohortId,
+    started_by: account.id,
+    started_by_role: role,
+    allow_recording: allowRecording,
+  });
+  if (error) {
+    console.error("could not save class", error.message);
     return NextResponse.json(
       { error: "Could not create the class. Try again." },
       { status: 500 },

@@ -19,6 +19,7 @@ type Item = {
   expires_at: string | null;
   course_id: string;
   course_name: string;
+  subject: string | null;
 };
 
 function fmtDay(iso: string) {
@@ -244,6 +245,7 @@ export default function StudentDashboard() {
                     <h2 className="px-1 text-sm font-medium text-neutral-300">
                       {[
                         first.course_name,
+                        first.subject,
                         fmtDay(first.created_at),
                         multi ? `${parts.length} parts` : null,
                       ]
@@ -308,12 +310,6 @@ export default function StudentDashboard() {
           )}
         </>
       )}
-
-      <p className="text-center text-sm text-neutral-600">
-        <Link href="/" className="underline hover:text-neutral-400">
-          Teacher? Start a class
-        </Link>
-      </p>
     </main>
   );
 }

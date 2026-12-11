@@ -205,12 +205,6 @@ export default function Dashboard() {
           onSignUp={teacher.signUp}
           onReset={teacher.sendReset}
         />{" "}
-        <Link
-          href="/"
-          className="text-sm text-neutral-500 underline hover:text-neutral-300"
-        >
-          Back to start a class
-        </Link>
       </main>
     );
   }
@@ -256,18 +250,6 @@ export default function Dashboard() {
         <span className="rounded-full bg-neutral-900 px-3 py-1.5 text-neutral-300">
           {fmtSize(totalBytes) || "0 MB"} stored
         </span>
-        <Link
-          href="/"
-          className="rounded-full bg-neutral-900 px-3 py-1.5 text-neutral-300 hover:bg-neutral-800"
-        >
-          Start a class
-        </Link>
-        <Link
-          href="/students"
-          className="rounded-full bg-neutral-900 px-3 py-1.5 text-neutral-300 hover:bg-neutral-800"
-        >
-          Students
-        </Link>
       </div>
 
       {error && (

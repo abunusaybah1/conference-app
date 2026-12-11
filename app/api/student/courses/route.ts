@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAccount } from "@/lib/teacher-auth";
-import { supabaseAdmin } from "@/lib/supabase";
+import { getAccess } from "@/lib/access";
 
-// The classes this signed-in student is enrolled in (matched by email)
+// The classes this signed-in person belongs to (matched by email)
 export async function GET(req: NextRequest) {
   const account = await getAccount(req);
   if (!account) {
@@ -17,19 +17,12 @@ export async function GET(req: NextRequest) {
       { status: 403 },
     );
   }
-
-  const db = supabaseAdmin();
-  const { data: enr } = await db
-    .from("enrollments")
-    .select("course_id")
-    .eq("email", account.email);
-  const ids = (enr ?? []).map((e) => e.course_id as string);
-  if (ids.length === 0) return NextResponse.json({ courses: [] });
-
-  const { data: courses } = await db
-    .from("courses")
-    .select("id, name")
-    .in("id", ids)
-    .order("name");
-  return NextResponse.json({ courses: courses ?? [] });
+  const access = await getAccess(account);
+  return NextResponse.json({
+    courses: access.memberships.map((m) => ({
+      id: m.cohort_id,
+      name: m.cohort_name,
+      role: m.role,
+    })),
+  });
 }

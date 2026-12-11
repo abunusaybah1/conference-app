@@ -215,7 +215,15 @@ export default function Home() {
 
         <p className="text-center text-sm text-neutral-500">
           <Link href="/dashboard" className="underline hover:text-neutral-300">
-            Open the recordings dashboard
+            Recordings
+          </Link>
+          {" · "}
+          <Link href="/students" className="underline hover:text-neutral-300">
+            Students
+          </Link>
+          {" · "}
+          <Link href="/student" className="underline hover:text-neutral-300">
+            I&apos;m a student
           </Link>
         </p>
       </div>

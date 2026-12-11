@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { newRoomName, signHostKey } from "@/lib/room-keys";
-import { getTeacher } from "@/lib/teacher-auth";
+import { getAccount, getTeacher, isTeacher } from "@/lib/teacher-auth";
+import { findOrCreateCourse } from "@/lib/courses";
+import { MAX_CLASSES_PER_DAY } from "@/lib/retention";
 import { supabaseAdmin } from "@/lib/supabase";
 
 // Your most recent class names (for the quick-pick chips on the start page)
@@ -31,14 +33,41 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ titles });
 }
 
-// Any signed-in account can create a class. We remember who owns it, so the
+// Only teachers can create classes. We remember who owns it, so the
 // recordings end up in that person's dashboard only.
 export async function POST(request: NextRequest) {
-  const teacher = await getTeacher(request);
-  if (!teacher) {
+  const account = await getAccount(request);
+  if (!account) {
     return NextResponse.json(
       { error: "Please sign in to start a class" },
       { status: 401 },
+    );
+  }
+  if (!(await isTeacher(account.id))) {
+    return NextResponse.json(
+      {
+        error:
+          "This account is not set up to start classes. Students: open the student page instead.",
+      },
+      { status: 403 },
+    );
+  }
+
+  const db = supabaseAdmin();
+
+  // Daily cap per account
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const { count } = await db
+    .from("classes")
+    .select("id", { count: "exact", head: true })
+    .eq("owner_id", account.id)
+    .gte("created_at", since);
+  if ((count ?? 0) >= MAX_CLASSES_PER_DAY) {
+    return NextResponse.json(
+      {
+        error: `You have started ${MAX_CLASSES_PER_DAY} classes in the last 24 hours. Please try again later.`,
+      },
+      { status: 429 },
     );
   }
 
@@ -51,9 +80,13 @@ export async function POST(request: NextRequest) {
   const room = newRoomName();
 
   try {
-    const { error } = await supabaseAdmin()
-      .from("classes")
-      .insert({ room_name: room, owner_id: teacher.id, title });
+    const courseId = title ? await findOrCreateCourse(account.id, title) : null;
+    const { error } = await db.from("classes").insert({
+      room_name: room,
+      owner_id: account.id,
+      title,
+      course_id: courseId,
+    });
     if (error) throw new Error(error.message);
   } catch (err) {
     console.error("could not save class", err);

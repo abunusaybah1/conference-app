@@ -262,6 +262,12 @@ export default function Dashboard() {
         >
           Start a class
         </Link>
+        <Link
+          href="/students"
+          className="rounded-full bg-neutral-900 px-3 py-1.5 text-neutral-300 hover:bg-neutral-800"
+        >
+          Students
+        </Link>
       </div>
 
       {error && (

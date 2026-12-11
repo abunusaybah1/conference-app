@@ -60,5 +60,10 @@ export async function GET(req: NextRequest) {
     .is("deleted_at", null)
     .lt("created_at", cutoff);
 
+  // 4) Old rate-limit counters
+  await db
+    .from("rate_limits")
+    .delete()
+    .lt("window_start", new Date(Date.now() - 24 * 3600_000).toISOString());
   return NextResponse.json({ ok: true, deleted });
 }

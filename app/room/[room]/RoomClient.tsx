@@ -43,6 +43,8 @@ import MemberAvatars from "@/components/room/MemberAvatars";
 import { ToastStack, useToasts } from "@/components/room/Toasts";
 import { useKeepAwake } from "@/components/room/useKeepAwake";
 import RecordingLinks from "@/components/RecordingLinks";
+import Link from "next/link";
+import AppNav from "@/components/AppNav";
 
 type Action =
   | "mute"
@@ -182,63 +184,72 @@ export default function RoomClient({ room, hostKey, title }: Props) {
 
   if (left) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-5 p-4 text-center">
-        <div className="space-y-1">
-          {title && (
-            <p className="text-sm font-medium text-emerald-400">{title}</p>
-          )}
-          <h1 className="text-xl font-semibold">You left the class</h1>{" "}
-          <p className="text-sm text-neutral-400">
-            Or the teacher has ended it.
-          </p>
-        </div>
-        {token && <RecordingLinks token={token} isHost={isHost} />}
-        <button
-          onClick={joinAgain}
-          className="rounded-xl bg-emerald-600 px-5 py-3 font-medium transition hover:bg-emerald-500"
-        >
-          Join again
-        </button>
-      </main>
+      <>
+        <AppNav force />
+        <main className="flex flex-1 flex-col items-center justify-center gap-5 p-4 text-center">
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold">You left the class</h1>
+            <p className="text-sm text-neutral-400">
+              Or the teacher has ended it.
+            </p>
+          </div>
+          {token && <RecordingLinks token={token} isHost={isHost} />}
+          <button
+            onClick={joinAgain}
+            className="rounded-xl bg-emerald-600 px-5 py-3 font-medium transition hover:bg-emerald-500"
+          >
+            Join again
+          </button>
+          <Link
+            href="/student"
+            className="text-sm text-neutral-500 underline hover:text-neutral-300"
+          >
+            Go to my classes
+          </Link>
+        </main>
+      </>
     );
   }
 
   if (!token) {
     return (
-      <main className="flex min-h-dvh items-center justify-center p-4">
-        <div className="w-full max-w-sm space-y-5 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-6">
-          <div className="space-y-1">
-            {title && (
-              <p className="text-sm font-medium text-emerald-400">{title}</p>
-            )}
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {hostKey ? "Start class" : "Join class"}
-            </h1>
-            <p className="text-sm text-neutral-400">
-              {hostKey
-                ? "Your mic starts on. You can turn your camera on at any time."
-                : "You join muted. Tap the mic whenever you want to speak."}
-            </p>
+      <>
+        <AppNav force />
+        <main className="flex flex-1 items-center justify-center p-4">
+          <div className="w-full max-w-sm space-y-5 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-6">
+            <div className="space-y-1">
+              {title && (
+                <p className="text-sm font-medium text-emerald-400">{title}</p>
+              )}
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {hostKey ? "Start class" : "Join class"}
+              </h1>
+              <p className="text-sm text-neutral-400">
+                {hostKey
+                  ? "Your mic starts on. You can turn your camera on at any time."
+                  : "You join muted. Tap the mic whenever you want to speak."}
+              </p>
+            </div>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && name.trim() && !joining) join();
+              }}
+              placeholder="Your name"
+              className="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-base outline-none focus:border-emerald-600"
+            />
+            <button
+              onClick={join}
+              disabled={!name.trim() || joining}
+              className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-medium transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {joining ? "Connecting…" : "Continue"}
+            </button>
+            {error && <p className="text-sm text-red-400">{error}</p>}
           </div>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && name.trim() && !joining) join();
-            }}
-            placeholder="Your name"
-            className="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-base outline-none focus:border-emerald-600"
-          />
-          <button
-            onClick={join}
-            disabled={!name.trim() || joining}
-            className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-medium transition hover:bg-emerald-500 disabled:opacity-50"
-          >
-            {joining ? "Connecting…" : "Continue"}
-          </button>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-        </div>
-      </main>
+        </main>
+      </>
     );
   }
 

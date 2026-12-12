@@ -5,6 +5,7 @@ import TeacherLogin from "@/components/TeacherLogin";
 import { useTeacher } from "@/components/useTeacher";
 import { useMe } from "@/components/useMe";
 import { CopyIcon } from "@/components/room/icons";
+import { useRouter } from "next/navigation";
 
 const field =
   "w-full rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-base outline-none focus:border-emerald-600";
@@ -27,6 +28,11 @@ export default function Home() {
   } | null>(null);
 
   const canStart = me?.canStart ?? false;
+
+  const router = useRouter();
+  useEffect(() => {
+    if (me && !me.canStart) router.replace("/student");
+  }, [me, router]);
 
   // Recent subjects, as quick-pick chips
   useEffect(() => {
@@ -113,21 +119,11 @@ export default function Home() {
   }
 
   // Signed in, but not allowed to start classes
+  // Not allowed to start classes (students): they are sent to their classes
   if (me && !me.canStart) {
     return (
-      <main className="flex flex-1 items-center justify-center p-4">
-        <div className="w-full max-w-md space-y-2 rounded-3xl border border-neutral-800 bg-neutral-900/60 p-6 text-center">
-          <h1 className="text-lg font-semibold">
-            Your account can&apos;t start live classes
-          </h1>
-          <p className="text-sm text-neutral-400">
-            {!me.confirmed
-              ? "Please confirm your email first (check your inbox), then sign in again."
-              : me.isStudent
-                ? "Use “My classes” in the menu to see your recordings. To join a live class, open the link your teacher shared."
-                : "Ask your teacher to add your email to a class."}
-          </p>
-        </div>
+      <main className="flex flex-1 items-center justify-center">
+        <p className="text-neutral-400">Opening your classes…</p>
       </main>
     );
   }

@@ -8,12 +8,15 @@ import { useMe } from "@/components/useMe";
 // No menu inside a live class or on the password-reset page
 const HIDDEN = ["/room", "/recording", "/api/recording", "/reset-password"];
 
-export default function AppNav() {
+export default function AppNav({ force = false }: { force?: boolean }) {
   const pathname = usePathname();
   const account = useTeacher();
   const me = useMe();
 
-  if (HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+  if (
+    !force &&
+    HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  ) {
     return null;
   }
   if (account.status !== "in") return null;

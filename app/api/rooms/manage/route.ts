@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const action = String(body.action ?? "");
   const identity = typeof body.identity === "string" ? body.identity : "";
+  const callerIsTeacher = String(claims.sub ?? "").startsWith("teacher:");
 
   const svc = new RoomServiceClient(
     process.env.LIVEKIT_URL!,
@@ -82,7 +83,12 @@ export async function POST(request: NextRequest) {
 
     if (action === "muteAll") {
       const everyone = await svc.listParticipants(room);
-      const targets = everyone.filter((p) => p.identity !== claims.sub);
+      const targets = everyone.filter(
+        (p) =>
+          p.identity !== claims.sub &&
+          (callerIsTeacher || !p.identity.startsWith("teacher:")),
+      );
+
       // small batches so a big class doesn't hammer the API at once
       for (let i = 0; i < targets.length; i += 25) {
         await Promise.all(
@@ -104,6 +110,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Invalid participant" },
         { status: 400 },
+      );
+    }
+
+    if (identity.startsWith("teacher:") && !callerIsTeacher) {
+      return NextResponse.json(
+        { error: "You can't do that to the teacher" },
+        { status: 403 },
       );
     }
 

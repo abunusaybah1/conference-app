@@ -19,9 +19,12 @@ async function claimsOf(req: NextRequest) {
 
 // Anyone who joined the class (host or student), identified by their signed
 // LiveKit token. The room always comes from the token, never from the body.
-export async function getMember(
-  req: NextRequest,
-): Promise<{ room: string; isHost: boolean; name: string } | null> {
+export async function getMember(req: NextRequest): Promise<{
+  room: string;
+  isHost: boolean;
+  name: string;
+  identity: string;
+} | null> {
   const claims = await claimsOf(req);
   const room = claims?.video?.room;
   if (!room) return null;
@@ -29,6 +32,7 @@ export async function getMember(
     room,
     isHost: claims?.video?.roomAdmin === true,
     name: claims?.name ?? "",
+    identity: claims?.sub ?? "",
   };
 }
 

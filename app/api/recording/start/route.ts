@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!cls.allow_recording) {
+    if (!cls.allow_recording && !member.identity.startsWith("teacher:")) {
       return fail(
         "Recording is not switched on for this class. Ask your teacher.",
         403,

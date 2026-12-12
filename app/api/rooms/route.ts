@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { newRoomName, signHostKey } from "@/lib/room-keys";
+import { newRoomName, roomPrefix, signHostKey } from "@/lib/room-keys";
 import { getAccount } from "@/lib/teacher-auth";
 import { getAccess } from "@/lib/access";
 import { UUID_RE } from "@/lib/cohorts";
@@ -61,23 +61,23 @@ export async function POST(request: NextRequest) {
   let role: "teacher" | "rep";
   let allowRecording = true;
   let dailyLimit: number;
+  let className: string | null = null;
 
   if (access.isTeacher) {
     if (cohortId) {
-      const { data: cohort } = await db
+           const { data: cohort } = await db
         .from("cohorts")
-        .select("id")
+        .select("id, name")
         .eq("id", cohortId)
         .eq("owner_id", account.id)
         .eq("status", "active")
         .maybeSingle();
       if (!cohort) {
-        return NextResponse.json(
-          { error: "That class was not found" },
-          { status: 404 },
-        );
+        return NextResponse.json({ error: "That class was not found" }, { status: 404 });
       }
+      className = cohort.name as string;
     }
+
     ownerId = account.id;
     role = "teacher";
     dailyLimit = MAX_CLASSES_PER_DAY;
@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
         { status: 403 },
       );
     }
+    className = rep.cohort_name;
     ownerId = rep.owner_id; // the teacher owns the session and its recording
     role = "rep";
     allowRecording = rep.can_record;
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const room = newRoomName();
+   const room = newRoomName(roomPrefix(className));
   const { error } = await db.from("classes").insert({
     room_name: room,
     owner_id: ownerId,

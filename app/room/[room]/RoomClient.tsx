@@ -45,6 +45,8 @@ import { useKeepAwake } from "@/components/room/useKeepAwake";
 import RecordingLinks from "@/components/RecordingLinks";
 import Link from "next/link";
 import AppNav from "@/components/AppNav";
+import { useTeacher } from "@/components/useTeacher";
+import { MAX_CLASS_MINUTES } from "@/lib/limits";
 
 type Action =
   | "mute"
@@ -137,15 +139,20 @@ export default function RoomClient({ room, hostKey, title }: Props) {
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState("");
   const [left, setLeft] = useState(false);
+  const teacher = useTeacher();
 
   async function join() {
     setJoining(true);
     setError("");
-    const res = await fetch("/api/token", {
+    const init: RequestInit = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ room, name, hostKey }),
-    });
+    };
+    const res =
+      teacher.status === "in"
+        ? await teacher.authFetch("/api/token", init)
+        : await fetch("/api/token", init);
     const data = await res.json().catch(() => ({}));
     setJoining(false);
     if (!res.ok) return setError(data.error ?? "Could not join");
@@ -349,6 +356,23 @@ function Classroom({
   const { chatMessages } = useChat();
   const { toasts, push } = useToasts();
   const awake = useKeepAwake();
+
+  // Safety net: the host's tab ends a class that runs past the limit
+  useEffect(() => {
+    if (!isHost) return;
+    const warn = setTimeout(
+      () => push("This class will end automatically in 10 minutes", "info"),
+      Math.max(0, MAX_CLASS_MINUTES - 10) * 60_000,
+    );
+    const end = setTimeout(() => {
+      void manage("end");
+    }, MAX_CLASS_MINUTES * 60_000);
+    return () => {
+      clearTimeout(warn);
+      clearTimeout(end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHost]);
 
   // Side panel on desktop; closed by default on phones (it opens as a sheet)
   const [panel, setPanel] = useState<Panel>(() =>
